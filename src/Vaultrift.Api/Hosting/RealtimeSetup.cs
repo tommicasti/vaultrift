@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Vaultrift.Api.Realtime;
+using Vaultrift.Api.Turns;
 using Vaultrift.Infrastructure.Accounts;
 using Vaultrift.Infrastructure.Vault;
 
@@ -34,6 +35,8 @@ public static class RealtimeSetup
             provider.GetRequiredService<VaultService>(),
             provider.GetRequiredService<TrophyService>().RecordLive));
         services.AddHostedService<RoomTicker>();
+        services.AddSingleton<TurnRegistry>();
+        services.AddHostedService<TurnSweeper>();
         return services;
     }
 

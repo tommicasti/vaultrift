@@ -24,7 +24,7 @@ interface ShopScreenProps {
 
 const notWearable = new Set(['Potion', 'Scroll', 'Rune'])
 
-type StatKey = 'maxHealth' | 'maxMana' | 'attack' | 'defense' | 'evasion' | 'critical' | 'block'
+type StatKey = 'maxHealth' | 'maxMana' | 'attack' | 'defense' | 'evasion' | 'critical' | 'block' | 'attackSpeed'
 
 const comparedStats: { key: StatKey; label: string; suffix: string }[] = [
   { key: 'maxHealth', label: 'Health', suffix: '' },
@@ -34,6 +34,7 @@ const comparedStats: { key: StatKey; label: string; suffix: string }[] = [
   { key: 'evasion', label: 'Evasion', suffix: '%' },
   { key: 'critical', label: 'Critical', suffix: '%' },
   { key: 'block', label: 'Block', suffix: '%' },
+  { key: 'attackSpeed', label: 'Speed', suffix: '%' },
 ]
 
 function OfferStats({ player, preview }: { player: PlayerState; preview: StatsPreview | undefined }) {
@@ -41,18 +42,20 @@ function OfferStats({ player, preview }: { player: PlayerState; preview: StatsPr
   if (preview.result === 'WrongClass') return <span className="offer-stats down">Not for your class</span>
   if (preview.result !== 'Equipped') return null
 
-  const changes = comparedStats.filter(stat => preview[stat.key] !== player[stat.key])
+  const changes = comparedStats.filter(stat => (preview[stat.key] ?? 0) !== (player[stat.key] ?? 0))
   const resistanceChanged = (preview.resistance ?? null) !== (player.resistance ?? null)
   if (changes.length === 0 && !resistanceChanged) return <span className="offer-stats">No change if equipped</span>
 
   return (
     <span className="offer-stats" title="Your stats if you equip it">
       {changes.map(stat => {
-        const up = preview[stat.key] > player[stat.key]
+        const now = player[stat.key] ?? 0
+        const next = preview[stat.key] ?? 0
+        const up = next > now
         return (
           <span key={stat.key} className={up ? 'stat-change up' : 'stat-change down'}>
-            {stat.label} {player[stat.key]}
-            {stat.suffix} {up ? '▲' : '▼'} {preview[stat.key]}
+            {stat.label} {now}
+            {stat.suffix} {up ? '▲' : '▼'} {next}
             {stat.suffix}
           </span>
         )

@@ -39,7 +39,9 @@ public sealed record WorldSave(
     IReadOnlyList<int>? ClearedFloors = null,
     int TotemUses = 0,
     bool IsConquered = false,
-    IReadOnlyList<GraveSave>? Graves = null)
+    IReadOnlyList<GraveSave>? Graves = null,
+    WorldPace Pace = WorldPace.Realtime,
+    GameSnapshot? Turns = null)
 {
     public const int CurrentVersion = 1;
 

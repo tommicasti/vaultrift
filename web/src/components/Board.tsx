@@ -24,13 +24,15 @@ interface BoardProps {
   effects: Effect[]
   bossTarget?: EnemyState
   levelUp?: number | null
+  explored?: ReadonlySet<string>
+  visible?: (x: number, y: number) => boolean
   onAttack: () => void
 }
 
 const cameraSlideMs = 120
 const margin = 1
 
-export function Board({ game, viewColumns, viewRows, effects, bossTarget, levelUp, onAttack }: BoardProps) {
+export function Board({ game, viewColumns, viewRows, effects, bossTarget, levelUp, explored, visible, onAttack }: BoardProps) {
   const boardRef = useRef<HTMLDivElement>(null)
   const cameraRef = useRef<HTMLDivElement>(null)
   const heroRef = useRef<HTMLSpanElement>(null)
@@ -122,13 +124,20 @@ export function Board({ game, viewColumns, viewRows, effects, bossTarget, levelU
       const key = `${x},${y}`
       const symbol: string | undefined = game.map[y]?.[x]
       const isPlayer = game.player.x === x && game.player.y === y
-      const enemy = enemiesByTile.get(key)
+      const inSight = isPlayer || !visible || visible(x, y)
+      const known = !explored || explored.has(key) || (symbol === '#' && nearExplored(explored, x, y))
+      if (!known && !inSight) {
+        tiles.push(<div key={`${column},${row}`} className="tile void unknown" />)
+        continue
+      }
+      const shade = !known ? 'glimpse' : inSight ? '' : 'remembered'
+      const enemy = inSight ? enemiesByTile.get(key) : undefined
       const floorItem = itemsByTile.get(key)
       const stairs = game.stairs && game.stairs.x === x && game.stairs.y === y ? game.stairs : undefined
       const art = tileArt(game.biome, game.map, x, y)
 
       tiles.push(
-        <div key={`${column},${row}`} className={enemy?.kind === 'custode' ? `${tileClass(symbol)} giant` : tileClass(symbol)}>
+        <div key={`${column},${row}`} className={`${tileClass(symbol)}${enemy?.kind === 'custode' ? ' giant' : ''}${shade ? ` ${shade}` : ''}`}>
           {art && <Sprite sheet={sheets.biomes} index={art.base} className={art.deep ? 'tile-art deep' : 'tile-art'} />}
           {art?.overlay !== undefined && <Sprite sheet={sheets.biomes} index={art.overlay} className="tile-art" />}
           {art?.terrain && <span className={`tile-art terrain terrain-${art.terrain}`} aria-hidden="true" />}
@@ -246,6 +255,11 @@ export function Board({ game, viewColumns, viewRows, effects, bossTarget, levelU
       )}
     </div>
   )
+}
+
+function nearExplored(explored: ReadonlySet<string>, x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (explored.has(`${x + dx},${y + dy}`)) return true
+  return false
 }
 
 function gridOffset(columns: number, rows: number): string {

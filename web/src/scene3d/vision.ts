@@ -1,4 +1,5 @@
 export const visionRadius = 5
+export const revealRadius = 2.5
 
 export type Visibility = (x: number, y: number) => boolean
 
@@ -31,10 +32,11 @@ function roomsOf(map: string[]): Map<string, number> {
   if (cached) return cached
 
   const roomCells = new Set<string>()
+  const block = [-1, 0, 1]
   map.forEach((row, y) => {
     for (let x = 0; x < row.length; x++)
-      if (isOpen(map, x, y) && isOpen(map, x + 1, y) && isOpen(map, x, y + 1) && isOpen(map, x + 1, y + 1))
-        for (const [dx, dy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) roomCells.add(`${x + dx},${y + dy}`)
+      if (block.every(dy => block.every(dx => isOpen(map, x + dx, y + dy))))
+        for (const dy of block) for (const dx of block) roomCells.add(`${x + dx},${y + dy}`)
   })
 
   const rooms = new Map<string, number>()
@@ -72,6 +74,25 @@ export function visibleTiles(map: string[], originX: number, originY: number, ra
   for (let y = originY - reach; y <= originY + reach; y++)
     for (let x = originX - reach; x <= originX + reach; x++)
       if (Math.hypot(x - originX, y - originY) <= radius && clearLine(map, originX, originY, x, y)) seen.add(`${x},${y}`)
+
+  return (x, y) => seen.has(`${x},${y}`)
+}
+
+export function revealedTiles(map: string[], originX: number, originY: number, radius = revealRadius): Visibility {
+  const seen = new Set<string>()
+  const rooms = roomsOf(map)
+  const room = rooms.get(`${originX},${originY}`)
+
+  if (room !== undefined) for (const [key, id] of rooms) if (id === room) seen.add(key)
+  const reach = Math.ceil(radius)
+
+  for (let y = originY - reach; y <= originY + reach; y++)
+    for (let x = originX - reach; x <= originX + reach; x++) {
+      const key = `${x},${y}`
+      const other = rooms.get(key)
+      if (other !== undefined && other !== room) continue
+      if (Math.hypot(x - originX, y - originY) <= radius && clearLine(map, originX, originY, x, y)) seen.add(key)
+    }
 
   return (x, y) => seen.has(`${x},${y}`)
 }

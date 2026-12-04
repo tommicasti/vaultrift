@@ -600,3 +600,131 @@
 .hero-list-row.chosen {
   border-color: rgb(255 210 120 / 45%);
 }
+
+.home .pace-picker {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.home .pace-picker legend {
+  margin-bottom: 0.35rem;
+  padding: 0;
+}
+
+.home .pace-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  padding: 0.6rem 0.7rem;
+  border: 1px solid var(--home-line);
+  border-radius: 10px;
+  background: rgb(10 8 12 / 60%);
+  color: var(--home-ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.home .pace-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.home .pace-option strong {
+  font-size: 0.95rem;
+  color: #e9c46a;
+}
+
+.home .pace-option span {
+  font-size: 0.78rem;
+  line-height: 1.3;
+  color: var(--home-muted);
+}
+
+.home .pace-option.active {
+  border: 2px solid #e9c46a;
+  padding: calc(0.6rem - 1px) calc(0.7rem - 1px);
+}
+
+.home .pace-option:focus-within {
+  outline: 2px solid #e9c46a;
+  outline-offset: 2px;
+}
+
+@media (max-width: 760px) {
+  .home .pace-picker {
+    grid-template-columns: 1fr;
+  }
+}
+
+.home .pace-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.35rem;
+  padding: 0.3rem;
+  border: 1px solid var(--home-line);
+  border-radius: 999px;
+  background: rgb(10 8 12 / 60%);
+}
+
+.home .pace-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  min-height: 2.4rem;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--home-ink);
+  font-weight: 700;
+}
+
+.home .pace-tab.active {
+  background: #e9c46a;
+  color: #1a1206;
+}
+
+.home .pace-tab-count {
+  min-width: 1.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 12%);
+  font-size: 0.75rem;
+}
+
+.home .pace-tab.active .pace-tab-count {
+  background: rgb(0 0 0 / 18%);
+}
+
+.home .home-worlds-empty {
+  margin: 0;
+  padding: 0.8rem 0;
+  text-align: center;
+}
+
+.home .home-new-world {
+  min-height: 3.2rem;
+  font-size: 1.1rem;
+}
+
+.home .home-new-world-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+
+.home .home-back-to-worlds {
+  align-self: flex-start;
+  border: 1px solid var(--home-line);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--home-ink);
+  padding: 0.35rem 0.9rem;
+}

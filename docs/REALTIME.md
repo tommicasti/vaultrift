@@ -669,3 +669,178 @@ Il resoconto legge soltanto: usa `VaultService.Peek`, `PeekHero` e `PeekWorld`, 
 - **tieni premuto fermo:** attacca di continuo.
 
 Resta anche il trascinamento sulla scena.
+
+## Pacchetto 6 — modalità a turni, sensazione d'impatto e biomi riconoscibili
+
+### Modalità a turni nei mondi dell'account
+
+**Decisione.** Stesso eroe del vault, modalità scelta per mondo alla creazione e poi fissa. La cooperativa resta solo in tempo reale.
+
+**Perché fissa per mondo.** Posizioni continue, ricariche in secondi e rigenerazione a tempo non hanno un equivalente esatto a turni. Convertire a metà piano produrrebbe stati incoerenti. Il ritmo invece è del mondo, mentre l'eroe resta lo stesso, con zaino, deposito, trofei e Zanna del Drago condivisi.
+
+**Server.**
+- `WorldSave` ha due campi nuovi e opzionali: `Pace` (`Realtime`/`Turns`, predefinito `Realtime`) e `Turns` (lo `GameSnapshot` del piano a turni). I salvataggi esistenti si caricano invariati e restano mondi in tempo reale.
+- `TurnSession` (Infrastructure/Vault) costruisce un `Game` del motore a turni attorno allo **stesso oggetto `Player`** dell'eroe. Usa i piani del mondo (`WorldSession.Floors`, stesso seme e stessi biomi). Alla ripresa, `Game.Resume` rimette l'eroe dove stava nello snapshot.
+- `WorldSession.Keep(snapshot)` salva lo snapshot e aggiorna la scheda del mondo: piano, piano più profondo, piani ripuliti, usi del totem, conquista.
+- `TurnRegistry` (Api/Turns) tiene le sessioni aperte in memoria, una per mondo. L'eroe viene "prenotato" in `RoomRegistry` con la chiave `turns:{heroId}`: così il tempo reale e il deposito sanno che è occupato.
+  - Una sessione si chiude con `Leave`, quando il client lascia la pagina (`sendBeacon`), dopo 15 minuti senza mosse (`TurnSweeper`) o allo spegnimento.
+  - Il deposito, la cancellazione dell'eroe e l'ingresso in tempo reale con lo stesso eroe chiudono prima la sessione a turni (`Release`), salvandola. Niente più "eroe occupato" per una scheda dimenticata aperta.
+- `GamesController` (`api/games`) ora lavora sui mondi del vault:
+  - `POST api/games {worldId, heroId}` apre la sessione;
+  - le azioni sono quelle di sempre (`move`, `attack`, `equip`…), più `preview-offer` per le frecce delle statistiche dal mercante e `leave`;
+  - salva subito ai momenti importanti (cambio piano, caduta, conquista, ricompensa) e comunque ogni 20 secondi.
+- Regole allineate al tempo reale:
+  - alla conquista la **Zanna del Drago** della classe va nello zaino o nel deposito (`DragonReward`, evento `RewardGranted`);
+  - in Hardcore la caduta cancella il mondo e l'eroe riparte con il kit (`LoseEverything`);
+  - i trofei passano da `TrophyService.RecordLive` con le stesse imprese (`LiveFeats`), compreso il piano senza danni.
+- Le vecchie partite a turni autonome (`IGameStore`, `CachedGameStore`) non avevano più chiamanti e sono state rimosse. La migrazione dei vecchi salvataggi nel vault resta.
+- `RoomHub.Create` rifiuta i mondi a turni.
+
+**Client.**
+- Nella scelta del mondo c'è "Real time / Turns" sopra la difficoltà, ricordato nel browser. In Co-op si vedono solo i mondi Hard in tempo reale.
+- I mondi a turni sono marcati "Turns".
+- `turns/TurnGame.tsx` è il vecchio gioco a turni (2D a caselle, 3D, prima persona, mercante, mappa, pietra del viaggio) collegato al mondo del vault. "Leave" salva e torna alla home.
+
+### Sensazione d'impatto (tempo reale e turni)
+
+- **Lampo bianco** sul colpito per 150 ms, più forte sul critico.
+- **Rinculo:** il colpito arretra di 0,22 caselle nella direzione del colpo e si schiaccia un attimo.
+- **Hit-stop:** la sua animazione si ferma 70 ms, 120 ms sul critico (`scene3d/impact.ts`, prop `impact` di `Actor`).
+- **Scossa della telecamera** quando l'eroe viene colpito, in proporzione al danno sulla vita massima. Più leggera sui critici inflitti e sulle uccisioni, forte sul boss (`game/shake.ts`). Disattivata con "riduci movimento" del sistema.
+- **Bordo rosso** dello schermo quando l'eroe prende danno (`.hurt-flash`).
+- **Scintilla d'impatto** anche sui colpi senza elemento.
+- **Suoni sintetizzati** con Web Audio, senza file: fendente, colpo, critico, mancato, parata, ferita, uccisione, freccia, incantesimo, rottura, monete, livello, caduta (`game/sounds.ts`). Pulsante 🔊/🔇 nell'intestazione, ricordato nel browser.
+
+### Biomi riconoscibili in 3D
+
+Prima tutti i biomi usavano le stesse piastrelle esagonali, solo colorate in modo diverso. Ora `DungeonMap` disegna sopra il pavimento un **tappeto del bioma** (`GroundCover`): un unico piano con una texture dipinta su canvas, una volta per piano, partendo dalla mappa (`groundPaint.ts`). Muri, lava, acqua e buco delle scale restano scoperti, e la pittura segue i bordi senza giunture tra caselle. Ogni casella usa un generatore deterministico, quindi lo stesso piano ha sempre lo stesso aspetto.
+
+| Bioma | Pavimento | Muri |
+|---|---|---|
+| Frozen Peaks | neve a chiazze, accumuli lungo i muri, brillii | cappe di neve, ghiaccioli sulle facce visibili |
+| Forest | muschio, ciuffi d'erba, foglie cadute | muschio in cima, rampicanti |
+| Desert | sabbia, accumuli, increspature | sabbia in cima |
+| Volcano | cenere, crepe incandescenti (emissive) | — |
+| Swamp | fango, pozze scure con riflesso | muschio, rampicanti |
+| Fungal Grotto | muschio viola, spore luminose | muschio, funghetti luminosi |
+| Crypt | polvere, crepe, frammenti d'osso | — |
+| Castle | tappeti rossi con bordo d'oro | — |
+| Sunken Ruins | alghe, pozze, riflessi | alghe, rampicanti |
+| Crystal Mines | ghiaia, schegge di cristallo luminose | — |
+| Sky Temple | marmo con venature d'oro | cappe bianche |
+
+La texture è al massimo 2048 px per lato (`pixelsPerTile`) per stare nella memoria dei telefoni. La neve cade più fitta e più grande. Turni e tempo reale condividono `DungeonMap`, quindi i biomi sono uguali nelle due modalità.
+
+**Compatibilità dei salvataggi:** i salvataggi restano compatibili. I mondi esistenti continuano in tempo reale.
+
+### Biomi, seconda passata: oggetti 3D sul pavimento
+
+Oltre al tappeto dipinto, ogni bioma posa sul pavimento oggetti 3D veri (`GroundProps`, regole in `groundProps.ts`):
+- **Frozen Peaks:** cumuli di neve sparsi, mucchi più grandi contro i muri, schegge di ghiaccio.
+- **Forest:** ciuffi d'erba, più alti lungo i muri, fiori, chiazze di muschio.
+- **Desert:** dune basse e allungate, sabbia accumulata contro i muri, sassolini.
+- **Volcano:** mucchi di cenere, braci luminose, pietre scure.
+- **Swamp:** canne con le pannocchie lungo i muri, erba di palude, muschio.
+- **Fungal Grotto:** funghi luminosi, più grandi lungo i muri.
+- **Crypt:** ossa e calcinacci.
+- **Sunken Ruins:** alghe, erba, pietre spezzate.
+- **Crystal Mines:** ghiaia, grappoli di cristalli luminosi.
+- **Sky Temple:** nuvole basse ai piedi dei muri.
+
+Regole:
+- Ogni tipo di oggetto è un solo `InstancedMesh`, con la geometria fusa e colorata per vertice.
+- Niente oggetti su muri, lava, acqua, buco delle scale e caselle occupate.
+- Sono tutti bassi: non coprono eroi e mostri e non fingono ostacoli, perché si passa sopra.
+- La disposizione dipende dal seme della casella, quindi lo stesso piano è sempre uguale.
+- Sui dispositivi deboli la densità scende al 55%.
+
+### Cripta buia con torce che illuminano
+
+- `BiomeLook.dim`, per ora solo nella cripta (0,35), abbassa la luce d'ambiente, il sole e la lanterna dell'eroe. Lanterna: intensità × (0,3 + 0,7 × dim), raggio × (0,4 + 0,6 × dim). La nebbia è quasi nera.
+- La cripta ha più torce (45% dei muri, anche laterali). Le torce vicine alla telecamera fanno luce vera (`TorchLights` in `DungeonMap`), con un tremolio a due frequenze.
+- Ci sono 6 luci fisse (3 sui dispositivi deboli), spostate ogni 250 ms sulle torce più vicine al punto inquadrato. Quelle che avanzano restano accese con intensità 0. Così il numero di luci della scena non cambia mai e three.js non deve ricompilare gli shader.
+
+### Stanze e corridoi bui finché non ci entri
+
+Prima la memoria della mappa si riempiva con tutta la linea di vista entro 7 caselle. Dalla porta si "esplorava" così mezza stanza successiva, e con la telecamera quasi dall'alto si vedeva molto oltre.
+
+Inoltre le stanze venivano riconosciute come blocchi aperti 2×2. In tempo reale i corridoi sono larghi 2, quindi corridoi e stanze diventavano un'unica "stanza" e alla partenza si scopriva quasi tutto il piano.
+
+Ora:
+- **Stanze:** sono le caselle che stanno in un blocco aperto 3×3 (`roomsOf` in `scene3d/vision.ts`). Un corridoio largo 1 o 2 non è mai una stanza.
+- **Cosa resta in memoria:** `revealedTiles` ricorda la stanza intera in cui ti trovi, più le caselle in vista entro 2,5 caselle, ma **mai quelle di un'altra stanza**. Un corridoio si scopre man mano che lo percorri. La stanza successiva resta buia finché non ci metti piede.
+- **Mostri:** si vedono ancora fino a 7 caselle se c'è linea di vista (`sight`), anche nelle caselle non esplorate. Lì il buio non è un blocco nero ma un velo scuro semitrasparente alto 1,2 (`Veil` in `Shroud.tsx`): il mostro in fondo al corridoio o sulla soglia si intravede.
+- Vale per la scena 3D, la vista 2D e la mappa (M), in tempo reale e a turni.
+
+Cripta: `dim` da 0,35 a 0,28, un po' più buia.
+
+### Correzioni dopo la prova (3 dicembre)
+
+- **Colpi:** il rinculo era troppo forte (0,22 caselle, 0,3 sul critico), eroe e mostri "volavano" e tornavano. Ora un colpo normale è una spinta minima (0,05 caselle), con lampo bianco e hit-stop invariati. Solo il colpo che uccide **scaraventa via** il mostro di 0,6 caselle (`Impact.launch`), e il corpo resta dove cade.
+- **Pavimento bianco nel vulcano:** quando cambiavi piano da un bioma senza bagliori (deserto, castello…) al vulcano, il materiale del tappeto restava lo stesso. three.js però non ricompila lo shader se una texture passa da nulla a presente (`emissiveMap`). Il bagliore bianco finiva così su tutto il pavimento. Riprodotto con un banco di prova (deserto → vulcano) e corretto: la mesh ha come chiave il bioma e la presenza del bagliore, quindi ogni bioma ha il suo materiale. Stessa cosa per ghiaccioli e rampicanti.
+- **Stati sull'eroe:** sulla lava (in fiamme) l'eroe è avvolto da un anello di fiamme che tremolano. Quando è avvelenato salgono bolle verdi (`StatusAura`). In tempo reale l'effetto dura 1,7 s dall'ultima bruciatura e si rinnova a ogni danno. A turni il fuoco segue il turno, il veleno resta finché dura.
+- **Danni nel tempo:** lava, veleno, schegge e raffiche danno una piccola scossa della telecamera e un suono di ferita leggero a ogni perdita di vita.
+
+### Home per bioma, scelta del mondo per modalità, morte che si dissolve, nebbia nel 2D a turni
+
+- **Home:**
+  - il rifugio ha il meteo del bioma (nevicata, foglie, spore…);
+  - pavimento e oggetti a terra più fitti (`DungeonMap.propDensity` 1,8), con campo libero solo attorno a fuoco, ceppo e tenda;
+  - c'è una **tenda** dietro l'eroe, del colore del bioma, con la neve sul tetto nel bioma gelato.
+- **Scelta del mondo:**
+  - in cima due schede, **Real time** e **Turns**, ciascuna con il numero di mondi; la lista mostra solo i mondi di quella modalità;
+  - sotto c'è il pulsante grande **New world**, che apre modalità (preimpostata sulla scheda), difficoltà e avvio;
+  - se la scheda non ha mondi, la parte "nuovo mondo" è già aperta;
+  - in Co-op resta solo il tempo reale.
+- **Colpi e morte:**
+  - un colpo normale sposta il bersaglio di 0,035 caselle, con rientro in 120 ms;
+  - il colpo che uccide spinge indietro di 0,25 caselle in 300 ms;
+  - dopo 250 ms il mostro si **dissolve**: per 450 ms diventa trasparente e si illumina di bianco caldo (`applyDissolve`), mentre si sprigiona uno sbuffo di 14 particelle (`DeathPuff`);
+  - i corpi restano 900 ms, prima 760.
+- **2D a turni:** la plancia ha la stessa nebbia del 3D. Le caselle mai viste sono nere; quelle ricordate ma fuori vista sono scurite e senza mostri; quelle in vista ma non ancora esplorate sono molto scure, ma il mostro si vede.
+
+- **Aggiornamento:**
+  - il colpo che uccide **non sposta più il mostro**: lampo, poi dissoluzione e sbuffo sul posto. `Impact.launch` è diventato `Impact.fatal`;
+  - con **New world** la lista dei mondi e le schede spariscono; si torna indietro con "← Your worlds".
+
+### Attacco istantaneo: colpo previsto sul client
+
+Prima il lampo, il suono e la spinta del colpo arrivavano solo con l'evento `MonsterHit` del server. Il ritardo era: viaggio dell'input + fino a un tick (50 ms) + viaggio dello snapshot, circa 100–200 ms dall'Italia alla Svezia. La spada intanto aveva già colpito sullo schermo.
+
+Ora, quando premi attacco:
+- **L'animazione** del fendente parte subito e dura 340 ms (prima 420).
+- **Il bersaglio lo calcola il client** con portata e arco dell'arma (`struckTargets` in `aim.ts`): il più vicino davanti a te, fino a 2 con la lancia, tutti con l'ascia. Usa le posizioni che vedi sullo schermo.
+- **Lampo, spinta e suono** partono 110 ms dopo la pressione, nel momento in cui l'arma tocca.
+- **Quando arriva la risposta del server** per lo stesso mostro, entro 700 ms, non si ripetono lampo e suono. Restano il numero del danno, il "Miss" se l'ha schivato e il suono del critico con la scossa se è un critico. Il danno resta sempre deciso dal server.
+- **Tenendo premuto,** il fendente locale si ripete con la cadenza dell'arma (valori nella sezione "Attacchi più rapidi"), ridotta dalla velocità d'attacco. L'evento `HeroSwung` del proprio eroe viene ignorato, così l'animazione non parte due volte.
+- Arco e bastone restano gestiti dal server: il colpo arriva con il proiettile.
+
+### Attacchi più rapidi e slot Collana (velocità d'attacco)
+
+- **Cadenza di base più veloce, circa il 15%** (`AttackProfile`):
+
+  | Arma | Prima | Ora |
+  |---|---|---|
+  | Pugnale (Stab) | 0,42 s | 0,36 s |
+  | Spada (Strike) | 0,55 s | 0,47 s |
+  | Lancia (Thrust) | 0,65 s | 0,55 s |
+  | Arco (Shoot) | 0,70 s | 0,55 s |
+  | Ascia (Sweep) | 0,70 s | 0,60 s |
+  | Bastone (Cast) | 0,80 s | 0,68 s |
+
+  Il bonus della classe veloce (×0,85) resta. Anche la ripetizione del fendente sul client (`swingCadenceMs`) usa questi valori.
+- **Nuova statistica `StatType.AttackSpeed`**, in percentuale. È diversa dall'effetto `Haste`, che accorcia la ricarica delle abilità. Non tocca `Stats`: `Stats.Apply` la ignora. La legge solo `Player.AttackSpeed`, che somma i modificatori equipaggiati, con un tetto di 35 (`Player.MaxAttackSpeed`).
+  - **Tempo reale:** la ricarica diventa `CooldownFor(speed, attackSpeed) = base × (fast ? 0,85 : 1) × (1 − AttackSpeed/100)`.
+  - **Turni:** dopo l'attacco con l'arma, se almeno un nemico colpito è ancora vivo, c'è una probabilità pari ad AttackSpeed% di ripetere l'azione dell'arma. Parte l'evento `PlayerStruckTwice` ("Quick hands: you strike again!"). Il bastone che lancia un incantesimo non raddoppia, perché consumerebbe due volte il mana.
+- **Nuovo slot Collana:** `EquipmentKind.Necklace` → `EquipmentSlot.Neck`. Gli enum sono stati aggiunti in coda, quindi i salvataggi esistenti restano validi.
+  - Le collane sono nel catalogo, quindi bottino e mercante le pescano da soli:
+    - comune: Bone Charm +4%;
+    - rare: Swiftstone Pendant +7% ed evasione, Duelist's Chain +7% e attacco;
+    - epica: Hummingbird Locket +10% e critico;
+    - leggendarie (+12%): Quickening Torc, Hummingheart, Bloodrush Chain (con rubavita 10%).
+  - Le collane non crescono con il livello.
+- **Client:**
+  - lo slot Collana è nella griglia dell'equipaggiamento (Ring · Head · Necklace / Main · Body · Off / Ring · Feet · Cloak / Class mod al centro; 10 colonne sul telefono);
+  - c'è una nuova icona nello spritesheet (indice 119) e un modello 3D a terra;
+  - la riga "Attack speed +X%" compare con le frecce di confronto in inventario, e come "Speed" nel confronto del mercante;
+  - `PlayerResponse` e `StatsPreviewResponse` hanno il nuovo campo opzionale `attackSpeed`.

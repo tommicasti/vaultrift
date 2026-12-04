@@ -1251,6 +1251,10 @@
   gap: 4px;
 }
 
+.equipment-slots .slot-classmod {
+  grid-column: 2;
+}
+
 .slot {
   position: relative;
   user-select: none;
@@ -1490,7 +1494,11 @@
   }
 
   .equipment-slots {
-    grid-template-columns: repeat(9, minmax(0, 1fr));
+    grid-template-columns: repeat(10, minmax(0, 1fr));
+  }
+
+  .equipment-slots .slot-classmod {
+    grid-column: auto;
   }
 
   .backpack-grid {
@@ -2994,4 +3002,62 @@
   line-height: 1.35;
   text-align: left;
   pointer-events: auto;
+}
+
+.turns-badge {
+  align-self: center;
+  padding: 0.15rem 0.5rem;
+  border: 1px solid #e9c46a;
+  border-radius: 999px;
+  color: #e9c46a;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.hurt-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 45%, rgb(190 20 20 / 55%) 100%);
+  animation: hurt-flash 380ms ease-out forwards;
+}
+
+@keyframes hurt-flash {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hurt-flash {
+    animation-duration: 200ms;
+  }
+}
+
+.tile.unknown {
+  background: #07060a;
+}
+
+.tile.remembered::after,
+.tile.glimpse::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: rgb(4 3 8 / 58%);
+}
+
+.tile.glimpse::after {
+  background: rgb(4 3 8 / 72%);
+}
+
+.tile.glimpse .enemy-layer {
+  z-index: 1;
 }

@@ -280,6 +280,11 @@ export function buildItem(category: string, color: string): Object3D {
     case 'Cloak':
       item.add(place(new Mesh(new ConeGeometry(0.35, 0.7, 7), material(color)), 0, 0.35, 0))
       break
+    case 'Necklace': {
+      item.add(place(new Mesh(new TorusGeometry(0.28, 0.035, 5, 18), material('#f2c23a')), 0, 0.55, 0))
+      item.add(place(blob(0.11, '#4fd86a', 0), 0, 0.22, 0))
+      break
+    }
     case 'ClassMod': {
       const book = place(new Mesh(new CylinderGeometry(0.3, 0.3, 0.12, 4), material('#6a3a8a')), 0, 0.12, 0)
       book.rotation.y = Math.PI / 4

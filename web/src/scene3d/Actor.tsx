@@ -4,8 +4,12 @@ import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { AnimationAction, AnimationClip, AnimationMixer, Color, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { buildBow, buildSpear } from './creatures'
+import { applyDissolve, applyFlash, dissolveDelayMs, dissolveProgress, hitReach, impactShape, impactSquash, type Glowing, type Impact } from './impact'
+import { DeathPuff } from './DeathPuff'
 import { useKitObjects } from './kit'
 import { cell, modelUrls } from './models'
+
+export type { Impact } from './impact'
 
 export interface Cue {
   id: number
@@ -23,6 +27,7 @@ interface ActorBaseProps {
   walk?: string
   walkPace?: number
   cue?: Cue
+  impact?: Impact
   tint?: string
   scale?: number
   mainHand?: string
@@ -281,7 +286,7 @@ function BuiltActor({ build, ...rest }: ActorBaseProps & { build: () => Object3D
   return <ActorBody source={source} clips={[]} {...rest} procedural />
 }
 
-function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, alive = true, sinking = false, track, posed, children }: ActorBodyProps) {
+function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, impact, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, alive = true, sinking = false, track, posed, children }: ActorBodyProps) {
   const weapons = useKitObjects(modelUrls.weapons)
   const root = useRef<Group>(null)
   const pose = useRef<Group>(null)
@@ -301,6 +306,8 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
   const placed = useRef(false)
   const sinkStart = useRef(0)
   const target = useMemo(() => new Vector3(x * cell, 0, y * cell), [x, y])
+  const glowing = useRef<Glowing[]>([])
+  const flashing = useRef(false)
 
   useEffect(() => {
     body.traverse(child => {
@@ -320,6 +327,13 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       }
       child.material = material
     })
+    const found: Glowing[] = []
+    body.traverse(child => {
+      if (child instanceof Mesh && child.material instanceof MeshStandardMaterial)
+        found.push({ material: child.material, emissive: child.material.emissive.clone(), intensity: child.material.emissiveIntensity })
+    })
+    glowing.current = found
+    flashing.current = false
   }, [body, tint, ghostly, outfit])
 
   useEffect(() => {
@@ -447,6 +461,33 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
 
     const now = performance.now()
     const current = state.current
+    const shape = impact ? impactShape(now - impact.at, impact.strength, impact.critical, impact.fatal) : { flash: 0, recoil: 0, frozen: false }
+    const fading = impact?.fatal ? dissolveProgress(now - impact.at) : 0
+    if (fading > 0) {
+      applyDissolve(glowing.current, fading)
+      flashing.current = true
+    } else if (shape.flash > 0 || flashing.current) {
+      applyFlash(glowing.current, shape.flash)
+      flashing.current = shape.flash > 0
+    }
+    const placeImpact = () => {
+      const holder = pose.current
+      if (!holder) return
+      if (!impact || shape.recoil <= 0) {
+        if (!procedural) {
+          holder.position.x = 0
+          holder.position.z = 0
+          holder.scale.set(1, 1, 1)
+        }
+        return
+      }
+      const angle = group.rotation.y
+      const reach = shape.recoil * hitReach * cell
+      holder.position.x += (impact.dirX * Math.cos(angle) - impact.dirY * Math.sin(angle)) * reach
+      holder.position.z += (impact.dirX * Math.sin(angle) + impact.dirY * Math.cos(angle)) * reach
+      const squash = impact.fatal ? 0 : Math.min(1, shape.recoil) * impactSquash
+      holder.scale.set(holder.scale.x * (1 + squash * 0.7), holder.scale.y * (1 - squash), holder.scale.z * (1 + squash * 0.7))
+    }
     if (moving) lastMoving.current = now
     const walking = moving || now - lastMoving.current < hold
 
@@ -456,15 +497,19 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
     if (procedural) {
       if (!current.held && now > current.busyUntil && motion.current.name in proceduralSeconds)
         motion.current = { name: current.base, start: now }
-      if (pose.current) {
+      if (pose.current && !shape.frozen) {
         gait.current += ((walking ? 1 : 0) - gait.current) * Math.min(1, delta * gaitEase)
         applyMotion(pose.current, parts, motion.current, gait.current, scale, now)
         pose.current.position.y -= sunk
+        placeImpact()
       }
       return
     }
 
-    if (pose.current) pose.current.position.y = -sunk
+    if (pose.current) {
+      pose.current.position.y = -sunk
+      placeImpact()
+    }
 
     if (!current.held && now > current.busyUntil) {
       const wanted = walking ? walk : current.base
@@ -472,7 +517,7 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       if (walkPace && walking && current.current === actions.get(walk)) current.current.timeScale = Math.min(maxPace, Math.max(minPace, step.speed / walkPace))
     }
 
-    mixer.update(delta)
+    if (!shape.frozen) mixer.update(delta)
     posed?.(body)
   })
 
@@ -481,6 +526,7 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       <group ref={pose}>
         <primitive object={body} scale={scale} />
       </group>
+      {impact?.fatal && <DeathPuff key={impact.id} at={impact.at + dissolveDelayMs} />}
       {children}
     </group>
   )

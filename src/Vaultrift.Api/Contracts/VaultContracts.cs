@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using Vaultrift.Engine.Gameplay;
+using Vaultrift.Infrastructure.Vault;
 
 namespace Vaultrift.Api.Contracts;
 
@@ -16,6 +17,8 @@ public sealed class CreateWorldRequest
     public Difficulty Difficulty { get; init; } = Difficulty.Normal;
 
     public string? ClassId { get; init; }
+
+    public WorldPace Pace { get; init; } = WorldPace.Realtime;
 }
 
 public sealed record VaultResponse(IReadOnlyList<VaultHeroResponse> Heroes, IReadOnlyList<VaultWorldResponse> Worlds);
@@ -43,7 +46,8 @@ public sealed record VaultWorldResponse(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsConquered,
-    IReadOnlyList<Guid> GraveHeroIds);
+    IReadOnlyList<Guid> GraveHeroIds,
+    WorldPace Pace);
 
 public sealed record DepositSlotResponse(int Index, ItemResponse Item, int Quantity);
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { layoutKey, remember, visibleTiles } from './vision'
+import { layoutKey, remember, revealedTiles, visibleTiles } from './vision'
 
 const room = [
   '##########',
@@ -67,5 +67,42 @@ describe('explored memory', () => {
     for (let other = 0; other < 5; other++) remember(`other-${other}`, room, () => false)
 
     expect(remember(key, room, () => false).has('2,1')).toBe(true)
+  })
+})
+
+describe('revealedTiles', () => {
+  const rooms = ['###########', '#...#.....#', '#.........#', '#...#.....#', '###########']
+
+  it('reveals the whole room the hero stands in', () => {
+    const revealed = revealedTiles(rooms, 1, 1)
+
+    expect(revealed(3, 3)).toBe(true)
+    expect(revealed(2, 2)).toBe(true)
+  })
+
+  it('keeps the next room dark until the hero walks into it', () => {
+    const revealed = revealedTiles(rooms, 2, 2)
+
+    expect(revealed(5, 2)).toBe(false)
+    expect(revealed(7, 1)).toBe(false)
+    expect(revealedTiles(rooms, 6, 2)(9, 3)).toBe(true)
+  })
+
+  it('lights only a short stretch of a corridor', () => {
+    const corridor = ['############', '#..........#', '############']
+    const revealed = revealedTiles(corridor, 1, 1)
+
+    expect(revealed(3, 1)).toBe(true)
+    expect(revealed(6, 1)).toBe(false)
+  })
+})
+
+describe('rooms joined by a wide corridor', () => {
+  it('treats a two-tile corridor as a corridor, not as part of the rooms', () => {
+    const map = ['##########', '#....#...#', '#.......##', '#.......##', '#....#...#', '##########']
+    const left = revealedTiles(map, 2, 2)
+
+    expect(left(1, 4)).toBe(true)
+    expect(left(8, 1)).toBe(false)
   })
 })

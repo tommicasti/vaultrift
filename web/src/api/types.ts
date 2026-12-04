@@ -29,14 +29,15 @@ export type ItemCategory =
   | 'Ring'
   | 'Cloak'
   | 'ClassMod'
+  | 'Necklace'
   | 'Potion'
   | 'Staff'
   | 'Scroll'
   | 'Rune'
 
-export type EquipmentSlot = 'MainHand' | 'OffHand' | 'Head' | 'Body' | 'Feet' | 'Ring1' | 'Ring2' | 'Cloak' | 'ClassMod'
+export type EquipmentSlot = 'MainHand' | 'OffHand' | 'Head' | 'Body' | 'Feet' | 'Ring1' | 'Ring2' | 'Cloak' | 'ClassMod' | 'Neck'
 
-export type StatType = 'Attack' | 'Defense' | 'Evasion' | 'Critical' | 'Block' | 'Mana'
+export type StatType = 'Attack' | 'Defense' | 'Evasion' | 'Critical' | 'Block' | 'Mana' | 'AttackSpeed'
 
 export type EffectKind =
   | 'FireBoost'
@@ -230,6 +231,7 @@ export interface PlayerState {
   resistance?: Element
   poisonTurns: number
   offHandAttack: number
+  attackSpeed?: number
 }
 
 export interface EnemyState {
@@ -418,6 +420,7 @@ export type GameEventType =
   | 'EnemyShocked'
   | 'EnemyKnockedBack'
   | 'ArrowFlew'
+  | 'PlayerStruckTwice'
   | 'PlayerSwept'
   | 'PlayerThrust'
   | 'StairsSealed'
@@ -452,6 +455,7 @@ export type GameEventType =
   | 'TotemTooExpensive'
   | 'WaystoneTouched'
   | 'HeroLost'
+  | 'RewardGranted'
   | 'SpareWeaponTaken'
   | 'WeaponImbued'
   | 'ExoticTriggered'
@@ -520,4 +524,5 @@ export interface StatsPreview {
   critical: number
   block: number
   resistance?: Element
+  attackSpeed?: number
 }

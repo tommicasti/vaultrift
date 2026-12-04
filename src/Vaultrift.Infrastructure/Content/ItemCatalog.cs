@@ -231,6 +231,20 @@ public static class ItemCatalog
             "Greed is just ambition with better jewelry.",
             Attack(3), Defense(1), Evasion(2)) with { Effects = [Effect(EffectKind.Luck, 75)] },
 
+        Gear("neck-common", "Bone Charm", EquipmentKind.Necklace, Rarity.Common, AttackSpeed(4)),
+        Gear("neck-rare", "Swiftstone Pendant", EquipmentKind.Necklace, Rarity.Rare, AttackSpeed(7), Evasion(1)),
+        Gear("neck-duelist", "Duelist's Chain", EquipmentKind.Necklace, Rarity.Rare, AttackSpeed(7), Attack(1)),
+        Gear("neck-epic", "Hummingbird Locket", EquipmentKind.Necklace, Rarity.Epic, AttackSpeed(10), Critical(2)),
+        LegendaryGear("neck-quickening-torc", "Quickening Torc", EquipmentKind.Necklace,
+            "The blade moves before the thought finishes.",
+            AttackSpeed(12), Attack(2), Critical(3)),
+        LegendaryGear("neck-hummingheart", "Hummingheart", EquipmentKind.Necklace,
+            "It beats twice for every one of yours.",
+            AttackSpeed(12), Evasion(3), Defense(1)),
+        LegendaryGear("neck-bloodrush-chain", "Bloodrush Chain", EquipmentKind.Necklace,
+            "Every wound you open quickens the next.",
+            AttackSpeed(12), Attack(2), Defense(1)) with { Effects = [Effect(EffectKind.LifeSteal, 10)] },
+
         Gear("cloak-common", "Traveler's Cloak", EquipmentKind.Cloak, Rarity.Common, Evasion(1)),
         Gear("cloak-rare", "Hooded Cloak", EquipmentKind.Cloak, Rarity.Rare, Evasion(2)),
         Gear("cloak-epic", "Shadow Mantle", EquipmentKind.Cloak, Rarity.Epic, Evasion(3), Defense(1)),
@@ -505,6 +519,8 @@ public static class ItemCatalog
     private static StatModifier Block(int amount) => new(StatType.Block, amount);
 
     private static StatModifier Mana(int amount) => new(StatType.Mana, amount);
+
+    private static StatModifier AttackSpeed(int amount) => new(StatType.AttackSpeed, amount);
 
     private static ItemEffect Effect(EffectKind kind, int amount) => new(kind, amount);
 

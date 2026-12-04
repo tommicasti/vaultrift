@@ -98,4 +98,22 @@ describe('cuesForTurn', () => {
 
     expect(cues.bursts).toMatchObject([{ kind: 'levelup', x: 5, y: 5 }])
   })
+
+  it('pushes a struck enemy away from the hero, harder on a critical hit', () => {
+    const turn = { id: 2, enemiesBefore: [spider], events: [event('PlayerAttackedEnemy', { enemyId: 7, damage: 9, isCritical: true })] }
+    const impact = cuesForTurn(turn, [spider], player, sword, undefined).enemyImpacts.get(7)
+
+    expect(impact?.dirX).toBe(0)
+    expect(impact?.dirY).toBe(-1)
+    expect(impact?.critical).toBe(true)
+    expect(impact?.strength).toBeGreaterThan(1)
+  })
+
+  it('shakes the hero only when a blow lands', () => {
+    const dodged = { id: 3, enemiesBefore: [spider], events: [event('EnemyAttackedPlayer', { enemyId: 7, isDodged: true })] }
+    const struck = { id: 4, enemiesBefore: [spider], events: [event('EnemyAttackedPlayer', { enemyId: 7, damage: 3 })] }
+
+    expect(cuesForTurn(dodged, [spider], player, sword, undefined).heroImpact).toBeUndefined()
+    expect(cuesForTurn(struck, [spider], player, sword, undefined).heroImpact?.dirY).toBe(1)
+  })
 })

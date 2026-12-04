@@ -16,7 +16,7 @@ interface WeatherStyle {
 
 const weather: Record<string, WeatherStyle> = {
   volcano: { count: 420, color: '#8a8580', secondColor: '#ff7a2a', size: 0.22, fall: 1.1, drift: 0.4, sway: 0.6, glow: false },
-  snow: { count: 520, color: '#ffffff', size: 0.28, fall: 1.6, drift: 0.3, sway: 1.1, glow: false },
+  snow: { count: 950, color: '#ffffff', secondColor: '#dcecff', size: 0.34, fall: 1.4, drift: 0.7, sway: 1.2, glow: false },
   swamp: { count: 160, color: '#c8ff6a', size: 0.3, fall: -0.15, drift: 0.2, sway: 1.4, glow: true },
   forest: { count: 180, color: '#d89a3a', secondColor: '#7aa84a', size: 0.3, fall: 0.9, drift: 0.5, sway: 1.6, glow: false },
   desert: { count: 360, color: '#e8c890', size: 0.16, fall: 0.15, drift: 4.5, sway: 0.4, glow: false },

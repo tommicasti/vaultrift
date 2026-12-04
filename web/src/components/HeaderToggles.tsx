@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import { hapticsEnabled, hapticsSupported, setHapticsEnabled, tap } from '../game/haptics'
+import { playSound, setSoundEnabled, soundEnabled } from '../game/sounds'
 import { useFullscreen } from '../game/useFullscreen'
 
 export function HeaderToggles() {
   const fullscreen = useFullscreen()
   const [vibration, setVibration] = useState(hapticsEnabled)
+  const [sound, setSound] = useState(soundEnabled)
   const [tipOpen, setTipOpen] = useState(false)
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 
@@ -15,10 +17,19 @@ export function HeaderToggles() {
     if (next) tap()
   }
 
-  if (!fullscreen.supported && !fullscreen.installHint && !(touch && hapticsSupported())) return null
+  function toggleSound() {
+    const next = !sound
+    setSoundEnabled(next)
+    setSound(next)
+    if (next) playSound('hit')
+  }
 
   return (
     <span className="header-toggles">
+      <button className={sound ? 'icon-toggle on' : 'icon-toggle'} aria-pressed={sound} title={sound ? 'Sound on' : 'Sound off'} onClick={toggleSound}>
+        <span aria-hidden="true">{sound ? '🔊' : '🔇'}</span>
+        <span className="visually-hidden">Sound</span>
+      </button>
       {touch && hapticsSupported() && (
         <button
           className={vibration ? 'icon-toggle on' : 'icon-toggle'}

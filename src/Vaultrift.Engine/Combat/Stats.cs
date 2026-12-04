@@ -92,6 +92,8 @@ public sealed record Stats
                 case StatType.Mana:
                     maxMana += modifier.Amount;
                     break;
+                case StatType.AttackSpeed:
+                    break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(modifiers), modifier.Stat, "Unknown stat type.");
             }

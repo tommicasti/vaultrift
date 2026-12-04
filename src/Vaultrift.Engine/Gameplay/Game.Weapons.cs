@@ -29,6 +29,27 @@ public sealed partial class Game
             return;
         }
 
+        var casts = (weapon?.Definition as WeaponDefinition)?.WeaponType == WeaponType.Staff && Player.ActiveSpell is not null;
+
+        WeaponAction(weapon, events);
+
+        if (!casts && RollsQuickStrike(events))
+        {
+            events.Add(new PlayerStruckTwice());
+            WeaponAction(weapon, events);
+        }
+
+        if (weapon?.Definition is WeaponDefinition { IsTwin: true } && FindLivingEnemyAt(Player.Position.Move(Player.Facing)) is not null)
+            Strike(weapon, Player.CombatStats, new HitOptions(), events);
+
+        if (Player.OffHandWeapon is { } offHand)
+            Strike(offHand, Player.OffHandStats, new HitOptions(Glancing: true), events);
+
+        EndAmbush(events);
+    }
+
+    private void WeaponAction(ItemInstance? weapon, List<GameEvent> events)
+    {
         switch ((weapon?.Definition as WeaponDefinition)?.WeaponType)
         {
             case WeaponType.Staff when Player.ActiveSpell is not null:
@@ -51,14 +72,17 @@ public sealed partial class Game
                 Strike(weapon, Player.CombatStats, new HitOptions(), events);
                 break;
         }
+    }
 
-        if (weapon?.Definition is WeaponDefinition { IsTwin: true } && FindLivingEnemyAt(Player.Position.Move(Player.Facing)) is not null)
-            Strike(weapon, Player.CombatStats, new HitOptions(), events);
+    private bool RollsQuickStrike(List<GameEvent> events)
+    {
+        var chance = Player.AttackSpeed;
 
-        if (Player.OffHandWeapon is { } offHand)
-            Strike(offHand, Player.OffHandStats, new HitOptions(Glancing: true), events);
+        var struckAlive = events
+            .OfType<PlayerAttackedEnemy>()
+            .Any(attack => _enemies.Any(enemy => enemy.Id == attack.EnemyId && !enemy.IsDead));
 
-        EndAmbush(events);
+        return chance > 0 && struckAlive && _random.NextDouble() < chance / 100.0;
     }
 
     private void Strike(ItemInstance? weapon, Stats stats, HitOptions options, List<GameEvent> events)

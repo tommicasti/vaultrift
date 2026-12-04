@@ -3,85 +3,71 @@ using Microsoft.AspNetCore.Mvc;
 using Vaultrift.Api.Contracts;
 using Vaultrift.Api.Hosting;
 using Vaultrift.Api.Mapping;
-using Vaultrift.Api.Realtime;
+using Vaultrift.Api.Turns;
 using Vaultrift.Engine.Gameplay;
 using Vaultrift.Engine.Items;
 using Vaultrift.Infrastructure.Accounts;
 using Vaultrift.Infrastructure.Content;
 using Vaultrift.Infrastructure.Persistence;
+using Vaultrift.Infrastructure.Realtime;
+using Vaultrift.Infrastructure.Vault;
 
 namespace Vaultrift.Api.Controllers;
 
 [ApiController]
 [Authorize]
 [Route("api/games")]
-public sealed class GamesController : ControllerBase
+public sealed class GamesController(TurnRegistry turns, VaultService vault, TrophyService trophies, TimeProvider time, ILogger<GamesController> logger)
+    : ControllerBase
 {
-    private readonly IGameStore _store;
-    private readonly AccountService _accounts;
-    private readonly TrophyService _trophies;
-    private readonly RoomRegistry _rooms;
-    private readonly ILogger<GamesController> _logger;
-
-    public GamesController(IGameStore store, AccountService accounts, TrophyService trophies, RoomRegistry rooms, ILogger<GamesController> logger)
-    {
-        _store = store;
-        _accounts = accounts;
-        _trophies = trophies;
-        _rooms = rooms;
-        _logger = logger;
-    }
+    public static readonly TimeSpan SaveEvery = TimeSpan.FromSeconds(20);
 
     [HttpPost]
-    public ActionResult<GameStateResponse> Create(CreateGameRequest request)
+    public ActionResult<GameStateResponse> Open(OpenTurnsRequest request)
     {
-        var playerClass = ClassCatalog.Find(request.ClassId);
-
-        if (playerClass is null)
-        {
-            ModelState.AddModelError(nameof(request.ClassId), $"Unknown class '{request.ClassId}'.");
-            return ValidationProblem(ModelState);
-        }
-
-        if (User.AccountId() is null)
+        if (User.AccountId() is not { } accountId)
             return Unauthorized();
 
-        var session = _store.Create(playerClass, request.Name, request.Difficulty);
+        var (opening, session) = turns.Open(accountId, request.WorldId, request.HeroId);
 
-        _trophies.StartFloor(session.Id, session.Game.FloorNumber);
-
-        var accountId = User.AccountId()!.Value;
-        _accounts.Link(accountId, session.Id);
-        GrantDragonShard(accountId, session);
-
-        return CreatedAtAction(nameof(Get), new { id = session.Id }, GameMapper.ToResponse(session));
+        return opening switch
+        {
+            TurnOpening.Opened => Show(session!),
+            TurnOpening.NotTurnBased => Problem("That world is played in real time.", statusCode: StatusCodes.Status409Conflict),
+            TurnOpening.HeroBusy => Problem("That hero is in a world right now.", statusCode: StatusCodes.Status409Conflict),
+            TurnOpening.WorldBusy => Problem("That world is open right now.", statusCode: StatusCodes.Status409Conflict),
+            _ => NotFound()
+        };
     }
 
     [HttpGet("{id:guid}")]
-    public ActionResult<GameStateResponse> Get(Guid id) => Show(Owned(id));
+    public ActionResult<GameStateResponse> Get(Guid id) => Owned(id) is { } session ? Show(session) : NotFound();
+
+    [HttpPost("{id:guid}/leave")]
+    public IActionResult Leave(Guid id)
+    {
+        if (User.AccountId() is not { } accountId)
+            return Unauthorized();
+
+        turns.Leave(accountId, id);
+        return NoContent();
+    }
 
     [HttpGet("{id:guid}/preview/{entryId:int}")]
-    public ActionResult<StatsPreviewResponse> Preview(Guid id, int entryId, [FromQuery] EquipmentSlot? hand)
-    {
-        var session = Owned(id);
+    public ActionResult<StatsPreviewResponse> Preview(Guid id, int entryId, [FromQuery] EquipmentSlot? hand) =>
+        Owned(id) is { } session ? Describe(session, player => player.PreviewEquip(entryId, hand, VaultContent.Instance)) : NotFound();
 
-        if (session is null)
+    [HttpGet("{id:guid}/preview-offer/{offerId:int}")]
+    public ActionResult<StatsPreviewResponse> PreviewOffer(Guid id, int offerId, [FromQuery] EquipmentSlot? hand)
+    {
+        if (Owned(id) is not { } session)
             return NotFound();
 
         lock (session.Game)
         {
-            var preview = session.Game.Player.PreviewEquip(entryId, hand, VaultContent.Instance);
-
-            return new StatsPreviewResponse(
-                preview.Result,
-                preview.MaxHealth,
-                preview.MaxMana,
-                preview.Attack,
-                preview.Defense,
-                preview.Evasion,
-                preview.Critical,
-                preview.Block,
-                preview.Resistance);
+            return session.Game.Merchant?.Offers.FirstOrDefault(offer => offer.Id == offerId) is { } found
+                ? Describe(session, player => player.PreviewItem(found.Item, hand, VaultContent.Instance))
+                : new StatsPreviewResponse(EquipResult.ItemNotFound, 0, 0, 0, 0, 0, 0, 0, null);
         }
     }
 
@@ -169,96 +155,185 @@ public sealed class GamesController : ControllerBase
     public ActionResult<TurnResponse> LearnSpell(Guid id, LearnRequest request) =>
         Play(id, game => game.LearnSpell(request.EntryId, request.Key));
 
-    private ActionResult<GameStateResponse> Show(GameSession? session)
+    public static LiveFeats FeatsOf(TurnSession session, IReadOnlyList<GameEvent> events, IReadOnlyCollection<int> bosses)
     {
-        if (session is null)
-            return NotFound();
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(events);
+        ArgumentNullException.ThrowIfNull(bosses);
 
+        var game = session.Game;
+        var feats = new LiveFeats(session.Hero.ClassId);
+
+        foreach (var happened in events)
+        {
+            switch (happened)
+            {
+                case EnemyDefeated defeated:
+                    feats.Slew = true;
+                    if (bosses.Contains(defeated.EnemyId))
+                        feats.SlewBoss = true;
+                    break;
+                case ItemPickedUp { Item.Rarity: Rarity.Exotic }:
+                case ItemBought { Item.Rarity: Rarity.Exotic }:
+                case ChestOpened { Item.Rarity: Rarity.Exotic }:
+                    feats.FoundExotic = true;
+                    break;
+                case CoinsGained gained when gained.Amount > 0:
+                    feats.Coins += gained.Amount;
+                    break;
+                case EnemyAttackedPlayer { Result.Damage: > 0 }:
+                case PlayerScorched:
+                case PlayerShardHit:
+                case PlayerPoisonDamaged:
+                case PlayerBlownAway:
+                case PlayerDefeated:
+                    session.HurtOnFloor = true;
+                    break;
+                case FloorDescended descended:
+                    feats.FloorReached = descended.Floor;
+                    feats.Falls = game.Deaths;
+                    feats.CleanFloor |= !session.HurtOnFloor;
+                    session.HurtOnFloor = false;
+                    break;
+                case VaultConquered:
+                    feats.Conquered = session.World.Difficulty;
+                    break;
+            }
+        }
+
+        return feats;
+    }
+
+    private static StatsPreviewResponse Describe(TurnSession session, Func<Player, StatsPreview> preview)
+    {
         lock (session.Game)
         {
-            return GameMapper.ToResponse(session);
+            var result = preview(session.Game.Player);
+
+            return new StatsPreviewResponse(
+                result.Result,
+                result.MaxHealth,
+                result.MaxMana,
+                result.Attack,
+                result.Defense,
+                result.Evasion,
+                result.Critical,
+                result.Block,
+                result.Resistance,
+                result.AttackSpeed);
         }
+    }
+
+    private ActionResult<GameStateResponse> Show(TurnSession session)
+    {
+        lock (session.Game)
+            return GameMapper.ToResponse(session);
     }
 
     private ActionResult<TurnResponse> Play(Guid id, Func<Game, TurnResult> action)
     {
-        var session = Owned(id);
-
-        if (session is null)
+        if (Owned(id) is not { } session)
             return NotFound();
+
+        TurnResult result;
+        TurnResponse response;
+        LiveFeats feats;
+        bool lost;
+        bool important;
 
         lock (session.Game)
         {
-            var result = action(session.Game);
+            if (session.IsClosed)
+                return NotFound();
+
+            var game = session.Game;
+            var wasConquered = game.IsConquered;
+            var bosses = game.Enemies.Where(enemy => enemy.Kind.IsBoss).Select(enemy => enemy.Id).ToHashSet();
+            var floor = game.FloorNumber;
+            var now = time.GetUtcNow();
+
+            result = action(game);
+            session.Touch(now);
+
+            if (game.IsConquered && !wasConquered && !session.World.IsConquered)
+                result = result with { Events = [.. result.Events, .. GrantDragonWeapons(session)] };
+
+            if (result.Events.Any(happened => happened is PlayerDefeated) && !game.IsLost)
+                session.Hero.RecordFall();
+
+            lost = game.IsLost;
+            important = lost || game.FloorNumber != floor || game.IsConquered != wasConquered ||
+                result.Events.Any(happened => happened is PlayerDefeated or RewardGranted) || now - session.SavedAt >= SaveEvery;
+            response = GameMapper.ToResponse(session, result);
+            feats = FeatsOf(session, result.Events, bosses);
+        }
+
+        if (lost)
+            Lose(session);
+        else if (important)
             Save(session);
-            return GameMapper.ToResponse(session, result, Trophies(session, result));
-        }
+
+        return Trophies(session, feats) is { Count: > 0 } earned
+            ? response with { Trophies = [.. earned.Select(trophy => new TrophyResponse(trophy.Id, trophy.Name, trophy.Description))] }
+            : response;
     }
 
-    private GameSession? Owned(Guid id)
+    private IEnumerable<GameEvent> GrantDragonWeapons(TurnSession session)
     {
-        if (User.AccountId() is not { } accountId || !_accounts.Owns(accountId, id))
-            return null;
+        var granted = new List<GameEvent>();
 
-        if (_rooms.IsInWorld(id))
-            throw new HeroInWorldException(id);
+        foreach (var weapon in DragonReward.For(session.Hero.ClassId, session.World.Difficulty, session.World.Random))
+        {
+            var stashed = !session.Game.Player.Inventory.TryAddBound(weapon);
 
-        return _store.Find(id);
+            if (stashed)
+                vault.Keep(session.AccountId, weapon);
+
+            granted.Add(new RewardGranted(weapon, stashed));
+        }
+
+        return granted;
     }
 
-    private void GrantDragonShard(Guid accountId, GameSession session)
-    {
-        try
-        {
-            var tier = _trophies.DragonShardTier(accountId);
-            if (tier == 0)
-                return;
+    private TurnSession? Owned(Guid id) => User.AccountId() is { } accountId ? turns.Find(accountId, id) : null;
 
-            var element = Random.Shared.GetItems(Enum.GetValues<Element>(), 1)[0];
-
-            lock (session.Game)
-            {
-                var player = session.Game.Player;
-                var added = false;
-
-                foreach (var shard in ItemCatalog.DragonShardSet(player.Class?.Id, tier, element))
-                {
-                    var rolled = ItemInstance.CanHaveElement(shard) && shard.FixedElement is null ? element : (Element?)null;
-                    added |= player.Inventory.TryAddBound(new ItemInstance(shard, rolled));
-                }
-
-                if (added)
-                    Save(session);
-            }
-        }
-        catch (Exception error)
-        {
-            _logger.LogError(error, "Could not hand the Scheggia del Drago to game {GameId}.", session.Id);
-        }
-    }
-
-    private IReadOnlyList<TrophyDefinition> Trophies(GameSession session, TurnResult result)
+    private void Lose(TurnSession session)
     {
         try
         {
-            return _trophies.Record(session, result);
+            turns.Forget(session);
+            session.Hero.LoseEverything();
+            vault.Save(session.Hero);
+            vault.Lose(session.World);
         }
         catch (Exception error)
         {
-            _logger.LogError(error, "Could not record trophies for game {GameId}.", session.Id);
+            logger.LogError(error, "Could not close the lost turn-based world {WorldId}.", session.Id);
+        }
+    }
+
+    private void Save(TurnSession session)
+    {
+        try
+        {
+            turns.Flush(session);
+        }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Could not save the turn-based world {WorldId}.", session.Id);
+        }
+    }
+
+    private IReadOnlyList<TrophyDefinition> Trophies(TurnSession session, LiveFeats feats)
+    {
+        try
+        {
+            return feats.IsEmpty ? [] : trophies.RecordLive(session.AccountId, feats);
+        }
+        catch (Exception error)
+        {
+            logger.LogError(error, "Could not record trophies for the turn-based world {WorldId}.", session.Id);
             return [];
-        }
-    }
-
-    private void Save(GameSession session)
-    {
-        try
-        {
-            _store.Save(session);
-        }
-        catch (Exception error)
-        {
-            _logger.LogError(error, "Could not save game {GameId}.", session.Id);
         }
     }
 }

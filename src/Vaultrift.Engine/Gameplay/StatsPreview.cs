@@ -12,7 +12,8 @@ public sealed record StatsPreview(
     int Evasion,
     int Critical,
     int Block,
-    Element? Resistance)
+    Element? Resistance,
+    int AttackSpeed = 0)
 {
     public static StatsPreview Of(EquipResult result, Player player)
     {
@@ -29,6 +30,7 @@ public sealed record StatsPreview(
             Math.Min(combat.Evasion, DamageCalculator.MaxEvasion),
             Math.Min(combat.Critical, DamageCalculator.MaxCritical),
             Math.Min(combat.Block, DamageCalculator.MaxBlock),
-            player.Resistance);
+            player.Resistance,
+            player.AttackSpeed);
     }
 }

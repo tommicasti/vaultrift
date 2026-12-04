@@ -36,7 +36,6 @@ public static class StorageSetup
                 repository,
                 (error, record) => logger.LogError(error, "Could not save game {GameId} ({Code}); retrying.", record.Id, record.Code));
         });
-        services.AddSingleton<IGameStore, CachedGameStore>();
         services.AddSingleton<IVaultRepository>(serviceProvider =>
         {
             IVaultRepository repository = provider switch

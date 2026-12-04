@@ -1,4 +1,4 @@
-import { enemyAhead } from './aim'
+import { enemyAhead, struckTargets } from './aim'
 import { burstFor } from './liveEffects'
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import type { EquipmentSlot, ItemMark, StatPoint } from '../api/types'
@@ -13,7 +13,10 @@ import { HeaderToggles } from '../components/HeaderToggles'
 import { SpellBar } from '../components/SpellBar'
 import { StatusBar } from '../components/StatusBar'
 import { describeEvent } from '../game/describeEvent'
-import type { Cue } from '../scene3d/Actor'
+import type { Cue, Impact } from '../scene3d/Actor'
+import type { Aura } from '../scene3d/StatusAura'
+import { hurtKick, kick } from '../game/shake'
+import { playSound, type SoundName } from '../game/sounds'
 import { heroAttackClip } from '../scene3d/models'
 import { canMouseLook, canTouchLook, loadCameraMode, saveCameraMode, type CameraMode } from '../scene3d/viewMode'
 import { headingVector, isMoveKey, moveVector, relativeMove, sameInput, sprintKeys, type MoveInput } from './input'
@@ -24,7 +27,7 @@ import { LiveTouchControls } from './LiveTouchControls'
 import { patchMap } from './mapPatch'
 import { Predictor, type Solid } from './prediction'
 import { TopDown } from './TopDown'
-import { explore, meetBosses, sightFrom, type Vision } from './topDownLayout'
+import { explore, meetBosses, revealFrom, sightFrom, type Vision } from './topDownLayout'
 import { RoomConnection } from './roomConnection'
 import type { EquippedItem } from '../api/types'
 import type { LiveActionResponse, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
@@ -93,9 +96,16 @@ interface LiveGameProps {
 
 type Phase = { kind: 'connecting' } | { kind: 'playing'; welcome: LiveWelcome } | { kind: 'closed'; reason: string; welcome?: LiveWelcome }
 
-const corpseMs = 760
+const corpseMs = 900
 const popupMs = 900
-const swingMs = 420
+const burnAuraMs = 1700
+const poisonAuraMs = 2600
+const swingMs = 340
+const contactMs = 110
+const predictionWindowMs = 700
+const swingCadenceMs: Record<string, number> = { Strike: 470, Stab: 360, Sweep: 600, Thrust: 550, Shoot: 550, Cast: 680 }
+const maxAttackSpeed = 35
+const strikeLimits: Record<string, number> = { Sweep: Number.POSITIVE_INFINITY, Thrust: 2 }
 const chestHintReach = 1.6
 const doubleTapMs = 350
 const attackKeys = new Set(['Space'])
@@ -145,6 +155,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [lunges] = useState(() => new Map<number, Lunge>())
   const [heroCues, setHeroCues] = useState(new Map<number, Cue>())
   const [monsterCues, setMonsterCues] = useState(new Map<number, LiveCue>())
+  const [heroImpacts, setHeroImpacts] = useState(new Map<number, Impact>())
+  const [monsterImpacts, setMonsterImpacts] = useState(new Map<number, Impact>())
+  const [hurtAt, setHurtAt] = useState<number | null>(null)
+  const [heroAuras, setHeroAuras] = useState(new Map<number, Aura>())
   const [heroState, setHeroState] = useState<LiveHeroState | null>(null)
   const [items, setItems] = useState<LiveItem[]>([])
   const [chests, setChests] = useState<LiveChest[]>([])
@@ -196,6 +210,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const pressed = useRef(new Set<string>())
   const attacking = useRef({ key: false, mouse: false, auto: false })
   const localSwingAt = useRef(-Infinity)
+  const predictedHits = useRef(new Map<number, number>())
   const sent = useRef<MoveInput>({
     x: 0,
     y: 0,
@@ -240,6 +255,28 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
 
       const nextHeroCues = new Map<number, Cue>()
       const nextMonsterCues = new Map<number, LiveCue>()
+      const nextHeroImpacts = new Map<number, Impact>()
+      const nextMonsterImpacts = new Map<number, Impact>()
+      const sounds = new Map<SoundName, number>()
+      const sound = (name: SoundName, strength = 1) => sounds.set(name, Math.max(sounds.get(name) ?? 0, strength))
+      let hurt = false
+      const nextAuras = new Map<number, Aura>()
+      const sting = (heroId: number | undefined, amount: number | undefined) => {
+        if (heroId !== welcome.heroId || (amount ?? 0) <= 0) return
+        kick(0.12)
+        sound('hurt', 0.45)
+      }
+      const impactOn = (target: { x: number; y: number }, from: { x: number; y: number } | undefined, strength: number, critical = false): Impact => {
+        const length = from ? Math.hypot(target.x - from.x, target.y - from.y) : 0
+        return {
+          id: ++cueId.current,
+          at: now,
+          strength,
+          critical,
+          dirX: length > 0.001 && from ? (target.x - from.x) / length : 0,
+          dirY: length > 0.001 && from ? (target.y - from.y) / length : 0,
+        }
+      }
       const fallen: Corpse[] = []
       const fresh: Popup[] = []
       const nextBlasts: Blast[] = []
@@ -268,7 +305,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         switch (event.type) {
           case 'HeroSwung': {
             if (event.heroId === undefined) break
-            if (event.heroId === welcome.heroId && now - localSwingAt.current < swingMs) break
+            if (event.heroId === welcome.heroId) break
             const gear = event.heroId === welcome.heroId ? equipment : (partyRef.current.find(member => member.heroId === event.heroId)?.equipment ?? [])
             nextHeroCues.set(
               event.heroId,
@@ -283,6 +320,17 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             const spot = spotOf(event.monsterId)
             if (event.heroId === welcome.heroId) notes.push(strikeLine('You', spot?.name, event, 'hit'))
             if (event.monsterId !== undefined && !event.missed) nextMonsterCues.set(event.monsterId, cue('Hit'))
+            const mine = event.heroId === welcome.heroId
+            const foreseen = mine && event.monsterId !== undefined && now - (predictedHits.current.get(event.monsterId) ?? -Infinity) < predictionWindowMs
+            if (foreseen && event.monsterId !== undefined) predictedHits.current.delete(event.monsterId)
+            if (spot && event.monsterId !== undefined && !event.missed && (!foreseen || event.critical)) {
+              nextMonsterImpacts.set(event.monsterId, impactOn(spot, heroSpot(event.heroId), event.critical ? 1.35 : 0.95, event.critical))
+              if (!event.element && !foreseen) nextSparks.push({ key: ++cueId.current, x: spot.x, y: spot.y, kind: 'impact', start: now })
+            }
+            if (mine) {
+              if (!foreseen || event.missed || event.critical) sound(event.missed ? 'miss' : event.critical ? 'crit' : 'hit')
+              if (event.critical && !event.missed) kick(0.22)
+            } else if (!event.missed) sound('hit', 0.45)
             if (spot)
               fresh.push({
                 key: ++cueId.current,
@@ -298,6 +346,9 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             const spot = event.monsterId !== undefined ? lastMonsters.current.get(event.monsterId) : undefined
             if (spot) notes.push(event.heroId === welcome.heroId ? `You slay the ${spot.name}.` : `${heroSpot(event.heroId)?.name ?? 'A hero'} slays the ${spot.name}.`)
             if (event.monsterId !== undefined) nextMonsterCues.set(event.monsterId, cue('Death', true))
+            if (spot && event.monsterId !== undefined) nextMonsterImpacts.set(event.monsterId, { ...impactOn(spot, heroSpot(event.heroId), 1), fatal: true })
+            sound('kill', event.heroId === welcome.heroId ? 1 : 0.5)
+            if (event.heroId === welcome.heroId) kick(spot?.isBoss ? 0.6 : 0.12)
             if (spot)
               fallen.push({
                 monster: { ...spot, health: 0 },
@@ -315,6 +366,14 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             }
             if (hero && !event.missed) nextSparks.push({ key: ++cueId.current, x: hero.x, y: hero.y, kind: 'claw', start: now })
             if (event.heroId !== undefined && !event.missed && hero && !hero.dead) nextHeroCues.set(event.heroId, cue('Hit_A'))
+            if (event.heroId !== undefined && !event.missed && hero) nextHeroImpacts.set(event.heroId, impactOn(hero, striker, 0.8 + Math.min(0.6, (event.amount ?? 0) / Math.max(1, hero.maxHealth))))
+            if (event.heroId === welcome.heroId) {
+              sound(event.missed ? 'miss' : 'hurt', 1)
+              if (!event.missed) {
+                hurtKick(event.amount ?? 0, hero?.maxHealth ?? 1)
+                hurt = true
+              }
+            }
             if (hero)
               fresh.push({
                 key: ++cueId.current,
@@ -328,6 +387,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           }
           case 'HeroFell':
             if (event.heroId !== undefined) nextHeroCues.set(event.heroId, cue('Death_A', true))
+            if (event.heroId === welcome.heroId) {
+              sound('fall')
+              kick(0.8)
+            }
             if (event.heroId === welcome.heroId)
               notes.push(event.amount ? `You fell and dropped ${event.amount} coins. You rise again at the entrance.` : 'You fell. You rise again at the entrance.')
             else notes.push(`${heroSpot(event.heroId)?.name ?? 'A hero'} fell.`)
@@ -444,6 +507,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
                 until: now + popupMs,
               })
             if (event.type === 'HeroBlownAway' && event.heroId === welcome.heroId) notes.push('A gust hurls you back!')
+            if (event.type === 'HeroScorched' && event.heroId !== undefined) nextAuras.set(event.heroId, { kind: 'fire', until: now + burnAuraMs })
+            sting(event.heroId, event.amount)
             break
           }
           case 'MonsterSummoned':
@@ -492,6 +557,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           }
           case 'HeroPoisoned':
             if (event.heroId === welcome.heroId) notes.push('You breathe toxic spores: poisoned!')
+            if (event.heroId !== undefined) nextAuras.set(event.heroId, { kind: 'poison', until: now + poisonAuraMs })
             break
           case 'HeroPoisonDamaged':
           case 'HeroLifeDrained':
@@ -506,6 +572,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
                 kind: event.type === 'HeroPoisonDamaged' ? 'burn' : 'reward',
                 until: now + popupMs,
               })
+            if (event.type === 'HeroPoisonDamaged') {
+              if (event.heroId !== undefined) nextAuras.set(event.heroId, { kind: 'poison', until: now + poisonAuraMs })
+              sting(event.heroId, event.amount)
+            }
             break
           }
           case 'ExoticTriggered': {
@@ -525,6 +595,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           case 'ObstacleBroken': {
             const tile = event.tiles?.[0]
             if (tile) nextSparks.push({ key: ++cueId.current, x: tile[0], y: tile[1], kind: event.type === 'CrystalBroken' ? 'crystal' : 'rubble', start: now })
+            sound('break', event.heroId === undefined || event.heroId === welcome.heroId ? 1 : 0.5)
             break
           }
           case 'MonsterScorched': {
@@ -571,6 +642,11 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       }
 
       if (nextHeroCues.size > 0) setHeroCues(current => new Map([...current, ...nextHeroCues]))
+      if (nextHeroImpacts.size > 0) setHeroImpacts(current => new Map([...current, ...nextHeroImpacts]))
+      if (nextMonsterImpacts.size > 0) setMonsterImpacts(current => new Map([...current, ...nextMonsterImpacts]))
+      if (hurt) setHurtAt(now)
+      if (nextAuras.size > 0) setHeroAuras(current => new Map([...current, ...nextAuras]))
+      for (const [name, strength] of sounds) playSound(name, strength)
       if (nextMonsterCues.size > 0) setMonsterCues(current => new Map([...current, ...nextMonsterCues]))
       if (fallen.length > 0) setCorpses(current => [...current.filter(corpse => corpse.until > now), ...fallen])
       if (fresh.length > 0) setPopups(current => [...current, ...fresh].slice(-24))
@@ -629,7 +705,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         const mine = snapshot.heroes.find(hero => hero.id === welcomeRef.current?.heroId)
         if (mine) {
           const sight = sightFrom(mapRef.current, mine.x, mine.y)
-          const added = explore(explored, mapRef.current, sight)
+          const added = explore(explored, mapRef.current, revealFrom(mapRef.current, mine.x, mine.y))
           meetBosses(metBosses, mapRef.current, mine.x, mine.y, snapshot.monsters)
           const spot = `${Math.round(mine.x)},${Math.round(mine.y)}`
           if (added || spot !== visionSpot.current) {
@@ -865,12 +941,34 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     const now = performance.now()
     if (now - localSwingAt.current < swingMs) return
     localSwingAt.current = now
+    playSound('swing', 0.8)
     const equipment = heroStateRef.current?.player.equipment ?? welcome.equipment
     const clip = heroAttackClip(equipment.find(equipped => equipped.slot === 'MainHand')?.item, equipment.find(equipped => equipped.slot === 'OffHand')?.item)
     setHeroCues(current => new Map(current).set(welcome.heroId, { id: ++cueId.current, clip, delayMs: 0, durationMs: swingMs }))
-  }, [])
+    if (mine.attack === 'Shoot' || mine.attack === 'Cast') return
+    const spot = trackHero(mine)
+    const yaw = viewRef.current === 'first' && !flatRef.current ? look.current.yaw : mine.facing
+    const targets = [...lastMonsters.current.values()].map(monster => ({ ...monster, ...(monsterBuffer.sample(monster.id, now) ?? monster) }))
+    const struck = struckTargets({ x: spot.x, y: spot.y, reach: mine.reach, arcDegrees: mine.arcDegrees }, yaw, targets, strikeLimits[mine.attack] ?? 1)
+    if (struck.length === 0) return
+    const at = now + contactMs
+    const impacts = new Map<number, Impact>()
+    for (const id of struck) {
+      const target = targets.find(monster => monster.id === id)
+      if (!target) continue
+      const length = Math.hypot(target.x - spot.x, target.y - spot.y)
+      impacts.set(id, { id: ++cueId.current, at, strength: 0.95, dirX: length > 0.001 ? (target.x - spot.x) / length : 0, dirY: length > 0.001 ? (target.y - spot.y) / length : 0 })
+      predictedHits.current.set(id, now)
+    }
+    setMonsterImpacts(current => new Map([...current, ...impacts]))
+    window.setTimeout(() => playSound('hit'), contactMs)
+  }, [trackHero, monsterBuffer])
 
   const pushInput = useCallback(() => {
+    const held = sent.current
+    const mine = latestHeroes.current.find(hero => hero.id === welcomeRef.current?.heroId)
+    const quickness = 1 - Math.min(heroStateRef.current?.player.attackSpeed ?? 0, maxAttackSpeed) / 100
+    if (held.attack && !held.sprint && mine && performance.now() - localSwingAt.current >= (swingCadenceMs[mine.attack] ?? swingMs) * quickness) swingNow()
     const keys = moveVector(pressed.current)
     const attack = attacking.current.key || attacking.current.mouse || attacking.current.auto
     const sprint = sprintKey.current || sprintTouchRef.current
@@ -1119,6 +1217,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         if (event.pointerType === 'mouse') setMouseAttack(false)
       }}
     >
+      {hurtAt !== null && <div key={hurtAt} className="hurt-flash" aria-hidden="true" />}
       {webgl && (
         <LiveScene
           hidden={flat}
@@ -1150,6 +1249,9 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           sparks={sparks}
           heroCues={heroCues}
           monsterCues={monsterCues}
+          heroImpacts={heroImpacts}
+          heroAuras={heroAuras}
+          monsterImpacts={monsterImpacts}
           popups={popups}
         />
       )}

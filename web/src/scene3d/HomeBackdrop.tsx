@@ -1,10 +1,11 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useCallback, useMemo, useRef } from 'react'
-import { AdditiveBlending, Group, MeshBasicMaterial, Object3D, PCFShadowMap, PointLight, Vector3 } from 'three'
+import { AdditiveBlending, DoubleSide, Group, MeshBasicMaterial, Object3D, PCFShadowMap, PointLight, Vector3 } from 'three'
 import type { EquippedItem } from '../api/types'
 import { Actor } from './Actor'
 import { Decor } from './Decor'
 import { DungeonMap } from './DungeonMap'
+import { Weather } from './Weather'
 import { heroGear } from './heroLook'
 import { useKit } from './kit'
 import { biomeLook, cell, heroUrl, modelUrls } from './models'
@@ -19,7 +20,11 @@ export interface HomeBackdropProps {
 const room = ['#########', '#.......#', '#.......#', '#.......#', '#.......#', '#.......#', '#########']
 const fire = { x: 4, y: 3 }
 const seat = { x: 2.6, y: 3.15 }
-const clear = new Set(['3,2', '4,2', '5,2', '2,3', '3,3', '4,3', '5,3', '6,3', '2,4', '3,4', '4,4', '5,4', '3,5', '4,5'])
+const tent = { x: 1.8, y: 1.75 }
+const clear = new Set(['3,2', '4,2', '5,2', '2,3', '3,3', '4,3', '5,3', '6,3', '2,4', '3,4', '4,4', '5,4', '3,5', '4,5', '1,1', '2,1', '3,1', '1,2', '2,2'])
+const homeDensity = 1.8
+const camp = new Set(['4,3', '3,3', '2,3', '1,1', '2,1', '1,2', '2,2'])
+const everywhere = () => true
 const lowPower = detectLowPower()
 const focus = new Vector3(fire.x * cell - 2.6, 1.3, fire.y * cell + 0.2)
 
@@ -49,7 +54,9 @@ function Hideout({ biome, classId, gear }: HomeBackdropProps) {
       <fog attach="fog" args={[look.fog, 18, 46]} />
       <hemisphereLight args={[look.ambient, '#000000', 0.45]} />
       <SlowCamera />
-      <DungeonMap map={room} focusY={room.length + 2} biome={biome} kit={kit} blocked={clear} />
+      <DungeonMap map={room} focusY={room.length + 2} biome={biome} kit={kit} blocked={camp} propDensity={homeDensity} />
+      <Weather biome={biome} x={fire.x} y={fire.y} lit={everywhere} />
+      <Tent x={tent.x * cell} z={tent.y * cell} biome={biome} />
       <Decor map={room} biome={biome} blocked={clear} />
       <Campfire x={fire.x * cell} z={fire.y * cell} />
       <Log x={seat.x * cell - Math.sin(facingFire) * 0.15} z={seat.y * cell - Math.cos(facingFire) * 0.15} angle={facingFire} />
@@ -205,5 +212,69 @@ function Ember() {
       <sphereGeometry args={[0.045, 5, 5]} />
       <meshBasicMaterial color="#ffb050" />
     </mesh>
+  )
+}
+
+const tentCloth: Record<string, string> = {
+  snow: '#b8402e',
+  forest: '#6a7a3a',
+  desert: '#d8b878',
+  volcano: '#5a4a44',
+  swamp: '#5a6a44',
+  fungal: '#6a4a7a',
+  sky: '#e8e0d0',
+  ruins: '#4a6a62',
+}
+
+const tentDepth = 3.4
+const tentWidth = 3
+const tentHeight = 2.5
+
+function Tent({ x, z, biome }: { x: number; z: number; biome: string }) {
+  const cloth = tentCloth[biome] ?? '#8a5a3a'
+  const snowy = biome === 'snow'
+  const slope = Math.hypot(tentWidth / 2, tentHeight)
+  const tilt = Math.atan2(tentWidth / 2, tentHeight)
+
+  return (
+    <group position={[x, 0, z]} rotation={[0, 0.45, 0]}>
+      {[-1, 1].map(side => (
+        <mesh key={side} position={[(side * tentWidth) / 4, tentHeight / 2, 0]} rotation={[0, 0, side * tilt]} castShadow receiveShadow>
+          <boxGeometry args={[0.06, slope, tentDepth]} />
+          <meshStandardMaterial color={cloth} roughness={0.9} />
+        </mesh>
+      ))}
+      {snowy &&
+        [-1, 1].map(side => (
+          <mesh key={`snow-${side}`} position={[(side * tentWidth) / 4 + side * 0.04, tentHeight / 2 + 0.35, 0]} rotation={[0, 0, side * tilt]}>
+            <boxGeometry args={[0.1, slope * 0.55, tentDepth * 1.02]} />
+            <meshStandardMaterial color="#f6faff" roughness={0.7} />
+          </mesh>
+        ))}
+      {[-1, 1].map(end => (
+        <mesh key={`gable-${end}`} position={[0, tentHeight / 3, (end * tentDepth) / 2]} scale={[tentWidth / Math.sqrt(3), tentHeight / 1.5, 1]} castShadow>
+          <circleGeometry args={[1, 3, Math.PI / 2]} />
+          <meshStandardMaterial color={cloth} roughness={0.9} side={DoubleSide} />
+        </mesh>
+      ))}
+      <mesh position={[0, tentHeight * 0.22, tentDepth / 2 + 0.02]} scale={[tentWidth / Math.sqrt(3) * 0.45, (tentHeight / 1.5) * 0.45, 1]}>
+        <circleGeometry args={[1, 3, Math.PI / 2]} />
+        <meshBasicMaterial color="#120c08" />
+      </mesh>
+      {[-1, 1].map(end => (
+        <mesh key={`pole-${end}`} position={[0, tentHeight / 2 + 0.1, (end * tentDepth) / 2]}>
+          <cylinderGeometry args={[0.05, 0.05, tentHeight + 0.2, 6]} />
+          <meshStandardMaterial color="#5a3d26" roughness={1} />
+        </mesh>
+      ))}
+      <mesh position={[0, tentHeight + 0.02, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <cylinderGeometry args={[0.05, 0.05, tentDepth + 0.3, 6]} />
+        <meshStandardMaterial color="#5a3d26" roughness={1} />
+      </mesh>
+      <mesh position={[0.2, 0.12, tentDepth / 2 + 0.7]} rotation={[0, 0.3, 0]} receiveShadow>
+        <boxGeometry args={[1.2, 0.18, 0.7]} />
+        <meshStandardMaterial color="#7a5a3a" roughness={1} />
+      </mesh>
+    </group>
   )
 }

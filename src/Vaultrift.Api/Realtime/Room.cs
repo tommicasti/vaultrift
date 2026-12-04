@@ -383,7 +383,8 @@ public sealed class Room
             preview.Evasion,
             preview.Critical,
             preview.Block,
-            preview.Resistance);
+            preview.Resistance,
+            preview.AttackSpeed);
 
     private bool HostReachedStairs(IReadOnlyList<LiveEvent> step) =>
         _members.TryGetValue(HostConnectionId, out var host)

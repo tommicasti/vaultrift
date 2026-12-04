@@ -9,5 +9,6 @@ public enum EquipmentKind
     Feet,
     Ring,
     Cloak,
-    ClassMod
+    ClassMod,
+    Necklace
 }

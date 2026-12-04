@@ -1,4 +1,4 @@
-import type { ClassInfo, Difficulty, Direction, EquipmentSlot, GameState, ItemMark, StatPoint, StatsPreview, TurnResponse } from './types'
+import type { ClassInfo, Direction, EquipmentSlot, GameState, ItemMark, StatPoint, StatsPreview, TurnResponse } from './types'
 
 export class ApiError extends Error {
   readonly status: number
@@ -38,8 +38,17 @@ export function getClasses(): Promise<ClassInfo[]> {
   return request<ClassInfo[]>('GET', '/classes')
 }
 
-export function createGame(classId: string, name: string, difficulty: Difficulty): Promise<GameState> {
-  return request<GameState>('POST', '/games', { classId, name, difficulty })
+export function openTurns(worldId: string, heroId: string): Promise<GameState> {
+  return request<GameState>('POST', '/games', { worldId, heroId })
+}
+
+export async function leaveTurns(gameId: string): Promise<void> {
+  const response = await fetch(`/api/games/${gameId}/leave`, { method: 'POST', credentials: 'same-origin' })
+  if (!response.ok && response.status !== 404) throw new ApiError(response.status)
+}
+
+export function leaveTurnsOnExit(gameId: string) {
+  if (typeof navigator.sendBeacon === 'function') navigator.sendBeacon(`/api/games/${gameId}/leave`)
 }
 
 export function getGame(gameId: string): Promise<GameState> {
@@ -49,6 +58,11 @@ export function getGame(gameId: string): Promise<GameState> {
 export function previewEquip(gameId: string, entryId: number, hand?: EquipmentSlot): Promise<StatsPreview> {
   const query = hand ? `?hand=${hand}` : ''
   return request<StatsPreview>('GET', `/games/${gameId}/preview/${entryId}${query}`)
+}
+
+export function previewOffer(gameId: string, offerId: number, hand?: EquipmentSlot): Promise<StatsPreview> {
+  const query = hand ? `?hand=${hand}` : ''
+  return request<StatsPreview>('GET', `/games/${gameId}/preview-offer/${offerId}${query}`)
 }
 
 export function move(gameId: string, direction: Direction): Promise<TurnResponse> {

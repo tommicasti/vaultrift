@@ -26,7 +26,7 @@ describe('explore', () => {
   })
 
   it('reveals the whole room the hero stands in', () => {
-    const room = ['#'.repeat(32), '#' + '.'.repeat(30) + '#', '#' + '.'.repeat(30) + '#', '#'.repeat(32)]
+    const room = ['#'.repeat(32), '#' + '.'.repeat(30) + '#', '#' + '.'.repeat(30) + '#', '#' + '.'.repeat(30) + '#', '#'.repeat(32)]
     const explored = new Set<string>()
     explore(explored, room, sightFrom(room, 1, 1, 3))
     expect(explored.has(exploredKey(29, 2))).toBe(true)
