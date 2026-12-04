@@ -6,6 +6,7 @@ using Vaultrift.Engine.Items;
 using Vaultrift.Engine.Randomness;
 using Vaultrift.Engine.Realtime;
 using Vaultrift.Infrastructure.Accounts;
+using Vaultrift.Infrastructure.Content;
 using Vaultrift.Infrastructure.Persistence;
 using Vaultrift.Infrastructure.Realtime;
 using Vaultrift.Infrastructure.Vault;
@@ -337,8 +338,14 @@ public sealed class Room
             LastInputAt = now;
             var result = action(new LiveAct(_floor, member.Hero, member.Session.Game));
 
-            if (result.Events.OfType<ItemBought>().Any(bought => bought.Item.Rarity == Rarity.Exotic))
-                Grant(member, new LiveFeats(member.Session.ClassId) { FoundExotic = true });
+            var bought = result.Events.OfType<ItemBought>().ToList();
+            if (bought.Count > 0)
+                Grant(member, new LiveFeats(member.Session.ClassId)
+                {
+                    FoundExotic = bought.Any(item => item.Item.Rarity == Rarity.Exotic),
+                    Legendaries = bought.Count(item => item.Item.Rarity == Rarity.Legendary),
+                    Purchases = bought.Count
+                });
 
             var response = GameMapper.ToResponse(member.Session, result);
             member.Hero.Touch();
@@ -468,15 +475,8 @@ public sealed class Room
     {
         foreach (var member in _members.Values)
         {
-            foreach (var weapon in DragonReward.For(member.Session.ClassId, _world.Difficulty, _random))
-            {
-                var stashed = !member.Hero.Player.Inventory.TryAddBound(weapon);
-
-                if (stashed)
-                    _store.Keep(member.Session.AccountId, weapon);
-
-                events.Add(new LiveRewardGranted(member.Hero.Id, weapon.Name, stashed));
-            }
+            foreach (var grant in DragonReward.Grant(member.Hero.Player, member.Session.AccountId, member.Session.ClassId, _world.Difficulty, _store, _random))
+                events.Add(new LiveRewardGranted(member.Hero.Id, grant.Item.Name, grant.Stashed, grant.Kind, grant.Item.Id));
 
             member.Hero.Touch();
             _store.Save(member.Session);
@@ -496,15 +496,33 @@ public sealed class Room
             switch (happened)
             {
                 case MonsterSlain slain when MemberOf(slain.HeroId) is { } slayer:
+                    var slainKind = _floor.Monsters.FirstOrDefault(monster => monster.Id == slain.MonsterId)?.Kind;
                     FeatsOf(slayer).Slew = true;
-                    if (_floor.Monsters.FirstOrDefault(monster => monster.Id == slain.MonsterId)?.Kind.IsBoss == true)
+                    FeatsOf(slayer).Kills++;
+                    if (slainKind?.IsBoss == true)
+                    {
                         FeatsOf(slayer).SlewBoss = true;
+                        FeatsOf(slayer).Bosses++;
+                    }
+                    if (slainKind?.Id == "mimic")
+                        FeatsOf(slayer).Mimics++;
+                    break;
+                case MonsterHit { Result.IsCritical: true } critical when MemberOf(critical.HeroId) is { } striker:
+                    FeatsOf(striker).Crits++;
                     break;
                 case LootPickedUp { Item.Rarity: Rarity.Exotic } picked when MemberOf(picked.HeroId) is { } finder:
                     FeatsOf(finder).FoundExotic = true;
                     break;
+                case LootPickedUp { Item.Rarity: Rarity.Legendary } picked when MemberOf(picked.HeroId) is { } finder:
+                    FeatsOf(finder).Legendaries++;
+                    break;
+                case LiveRewardGranted { ItemId: { } rewardId } reward when MemberOf(reward.HeroId) is { } forger:
+                    FeatsOf(forger).DragonTier = Math.Max(FeatsOf(forger).DragonTier, ItemCatalog.DragonTier(rewardId));
+                    break;
                 case HeroRewarded rewarded when MemberOf(rewarded.HeroId) is { } earner:
                     earner.PendingCoins += rewarded.Coins;
+                    if (rewarded.LevelsGained > 0)
+                        FeatsOf(earner).Level = earner.Hero.Player.Level;
                     break;
                 case ChestLooted looted when MemberOf(looted.HeroId) is { } looter:
                     looter.PendingCoins += looted.Coins;
@@ -530,7 +548,10 @@ public sealed class Room
                     break;
                 case LiveVaultConquered:
                     foreach (var member in _members.Values)
+                    {
                         FeatsOf(member).Conquered = _world.Difficulty;
+                        FeatsOf(member).ConqueredTogether = _members.Count > 1;
+                    }
                     break;
             }
         }

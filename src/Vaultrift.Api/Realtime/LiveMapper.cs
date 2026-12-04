@@ -215,7 +215,7 @@ public static class LiveMapper
         BossSlain slain => new LiveEventView("BossSlain", MonsterId: slain.MonsterId),
         FloorCleared cleared => new LiveEventView("FloorCleared", Amount: cleared.Floor),
         LiveVaultConquered => new LiveEventView("VaultConquered"),
-        LiveRewardGranted granted => new LiveEventView("RewardGranted", granted.HeroId, ItemName: granted.ItemName, Missed: granted.Stashed),
+        LiveRewardGranted granted => new LiveEventView("RewardGranted", granted.HeroId, ItemName: granted.ItemName, Missed: granted.Stashed, Reason: granted.Kind.ToString()),
         CrystalBroken broken => new LiveEventView("CrystalBroken", broken.HeroId, Tiles: [[broken.Tile.X, broken.Tile.Y]]),
         ObstacleBroken broken => new LiveEventView("ObstacleBroken", broken.HeroId, Tiles: [[broken.Tile.X, broken.Tile.Y]]),
         MonsterShardHit shard => new LiveEventView("MonsterShardHit", shard.HeroId, shard.MonsterId, shard.Damage),

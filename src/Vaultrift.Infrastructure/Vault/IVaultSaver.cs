@@ -11,4 +11,8 @@ public interface IVaultSaver
     void Lose(WorldSession world);
 
     void Keep(Guid accountId, ItemInstance item);
+
+    IReadOnlyList<(ItemInstance Item, int Quantity)> Deposit(Guid accountId);
+
+    bool Reforge(Guid accountId, string itemId, ItemInstance replacement);
 }

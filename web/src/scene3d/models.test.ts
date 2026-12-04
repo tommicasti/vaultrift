@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { monsterLook } from './models'
+import type { ItemInfo } from '../api/types'
+import { monsterLook, offHandModel, weaponModel } from './models'
 
 const bestiary = [
   'rat', 'bat', 'spider', 'slime', 'ghost', 'cyclops', 'mimic', 'salamander', 'fire-imp', 'crab', 'eel', 'gem-beetle',
@@ -31,5 +32,32 @@ describe('monsterLook', () => {
     })
 
     expect(legs).toBe(8)
+  })
+})
+
+function weapon(category: ItemInfo['category'], rarity: ItemInfo['rarity'], extra: Partial<ItemInfo> = {}): ItemInfo {
+  return { category, rarity, ...extra } as ItemInfo
+}
+
+describe('weaponModel', () => {
+  it('gives each rarity of sword its own blade', () => {
+    const models = (['Common', 'Rare', 'Epic', 'Legendary'] as const).map(rarity => weaponModel(weapon('Sword', rarity)))
+
+    expect(new Set(models).size).toBe(4)
+  })
+
+  it('treats exotic and platinum gear like legendary', () => {
+    expect(weaponModel(weapon('Sword', 'Exotic'))).toBe(weaponModel(weapon('Sword', 'Legendary')))
+    expect(weaponModel(weapon('Shield', 'Platinum'))).toBe(weaponModel(weapon('Shield', 'Legendary')))
+  })
+
+  it('uses the two-handed models for big weapons, but not for twin blades', () => {
+    expect(weaponModel(weapon('Sword', 'Epic', { twoHanded: true }))).toBe('sword-e')
+    expect(weaponModel(weapon('Axe', 'Common', { twoHanded: true, isTwin: true }))).toBe('axe-a')
+  })
+
+  it('arms the off hand with the same look as the main hand', () => {
+    expect(offHandModel(weapon('Dagger', 'Legendary'))).toBe(weaponModel(weapon('Dagger', 'Legendary')))
+    expect(offHandModel(weapon('Staff', 'Rare'))).toBeUndefined()
   })
 })

@@ -3,7 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { AnimationAction, AnimationClip, AnimationMixer, Color, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
-import { buildBow, buildSpear } from './creatures'
+import { buildBow } from './creatures'
 import { applyDissolve, applyFlash, dissolveDelayMs, dissolveProgress, hitReach, impactShape, impactSquash, type Glowing, type Impact } from './impact'
 import { DeathPuff } from './DeathPuff'
 import { useKitObjects } from './kit'
@@ -63,7 +63,7 @@ const bareCloth = new Color('#b9ab92')
 
 function dress(mesh: Mesh, material: MeshStandardMaterial, outfit: Outfit) {
   const name = mesh.name
-  if (/_(Hat|Helmet)$/.test(name)) mesh.visible = outfit.head
+  if (/_([A-Za-z]*Hat|Helmet[A-Za-z]*)$/.test(name)) mesh.visible = outfit.head
   if (/_Cape$/.test(name)) {
     mesh.visible = outfit.cloak !== null
     if (outfit.cloak && outfit.cloak !== '') material.color = new Color('#ffffff').lerp(new Color(outfit.cloak), 0.7)
@@ -244,7 +244,7 @@ function applyMotion(pose: Group, parts: Parts, motion: Motion, gait: number, si
   }
 }
 
-const builtWeapons: Record<string, () => Object3D> = { bow: buildBow, spear: buildSpear }
+const builtWeapons: Record<string, () => Object3D> = { bow: buildBow }
 
 const sinkDelayMs = 180
 const sinkSpeed = 5.4

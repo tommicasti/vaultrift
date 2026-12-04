@@ -421,6 +421,24 @@ public static class ItemCatalog
         };
     }
 
+    public static string? DragonFamily(string id) => DragonPiece(id)?.Family;
+
+    public static int DragonTier(string id) => DragonPiece(id)?.Tier ?? 0;
+
+    public static EquipmentDefinition? NextDragonTier(string id) =>
+        DragonPiece(id) is { } piece && piece.Tier < DragonShardTiers
+            ? DragonShards.FirstOrDefault(item => item.Id == $"{piece.Family}-{piece.Tier + 1}{piece.Suffix}")
+            : null;
+
+    private static (string Family, int Tier, string Suffix)? DragonPiece(string id)
+    {
+        if (!DragonShards.Any(item => item.Id == id))
+            return null;
+
+        var match = System.Text.RegularExpressions.Regex.Match(id, @"^(dragon-[a-z]+)-(\d+)(.*)$");
+        return (match.Groups[1].Value, int.Parse(match.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), match.Groups[3].Value);
+    }
+
     public static ItemDefinition Get(string id) =>
         All.FirstOrDefault(item => item.Id == id)
         ?? Spares.FirstOrDefault(item => item.Id == id) as ItemDefinition
@@ -433,7 +451,10 @@ public static class ItemCatalog
 
     private static string Tiered(string name, int tier) => tier switch { 2 => $"{name} II", 3 => $"{name} III", _ => name };
 
-    private static string Earned(int tier) => $"Earned by defeating the Custode on {(Difficulty)(tier - 1)}.";
+    private static string Earned(int tier) =>
+        tier < DragonShardTiers
+            ? "Every new victory over the Custode reforges it one tier higher: up to II on Normal and Hard, III only on Hardcore."
+            : "Reforged to its peak: only a victory on Hardcore makes it this strong.";
 
     private static WeaponDefinition DragonAxes(int tier) =>
         new($"dragon-shard-{tier}", Tiered("Asce del Drago", tier), Rarity.Platinum, WeaponType.Axe,

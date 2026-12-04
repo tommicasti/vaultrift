@@ -337,14 +337,17 @@ public class VaultDungeonTests
         }
     }
 
-    [Fact]
-    public void Cyclopes_StayAwayFromTheFirstFloors()
+    [Theory]
+    [InlineData("desert", "cyclops")]
+    [InlineData("castle", "gargoyle")]
+    [InlineData("sky", "gargoyle")]
+    public void HeavyMonsters_StayAwayFromTheFirstFloors(string biomeId, string monsterId)
     {
-        var desert = BiomeCatalog.Get("desert");
+        var biome = BiomeCatalog.Get(biomeId);
 
-        Assert.DoesNotContain("cyclops", VaultFloors.MonstersFor(desert, 1));
-        Assert.DoesNotContain("cyclops", VaultFloors.MonstersFor(desert, VaultFloors.CyclopsFirstFloor - 1));
-        Assert.Contains("cyclops", VaultFloors.MonstersFor(desert, VaultFloors.CyclopsFirstFloor));
+        Assert.DoesNotContain(monsterId, VaultFloors.MonstersFor(biome, 1));
+        Assert.DoesNotContain(monsterId, VaultFloors.MonstersFor(biome, VaultFloors.HeavyMonstersFirstFloor - 1));
+        Assert.Contains(monsterId, VaultFloors.MonstersFor(biome, VaultFloors.HeavyMonstersFirstFloor));
     }
 
     [Theory]

@@ -218,6 +218,7 @@ export interface LiveEvent {
   tiles?: [number, number][]
   tile?: string
   phase?: number
+  reason?: string
 }
 
 export interface LiveSnapshot {

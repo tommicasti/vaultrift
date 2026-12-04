@@ -16,7 +16,7 @@ import { Weather } from './Weather'
 import { DungeonMap } from './DungeonMap'
 import { Arcs, Bursts, LevelUpAura, levelUpSeconds, Projectiles, type Burst3D } from './Effects3D'
 import { FirstPersonHands } from './FirstPersonHands'
-import { buildBow, buildItem, buildSpear, buildStairs, buildTotem } from './creatures'
+import { buildBow, buildItem, buildStairs, buildTotem } from './creatures'
 import { useKit, useKitObjects, type KitPiece } from './kit'
 import {
   biomeLook,
@@ -1034,7 +1034,6 @@ export function FloorItem({ x, y, item }: { x: number; y: number; item: ItemInfo
       return copy
     }
     if (item.category === 'Bow') return buildBow()
-    if (item.category === 'Spear') return buildSpear()
     return buildItem(item.category, color)
   }, [item, weapons, color])
 
@@ -1075,3 +1074,4 @@ function Popups({ popups }: { popups: Popup[] }) {
 useGLTF.preload(modelUrls.dungeon)
 useGLTF.preload(modelUrls.animations)
 useGLTF.preload(modelUrls.weapons)
+useGLTF.preload(modelUrls.props)

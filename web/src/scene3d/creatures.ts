@@ -149,22 +149,6 @@ export function buildSpiderQueen(): Object3D {
   return spiderBody({ body: '#6e2a4e', shell: '#3a1a30', legs: '#2a1424', accent: '#f2c23a' }, true)
 }
 
-export function buildCrab(): Object3D {
-  const crab = new Group()
-  const shell = place(blob(0.38, '#d9533a'), 0, 0.42, 0)
-  shell.scale.set(1.2, 0.6, 0.9)
-  const belly = place(blob(0.3, '#f0a07a', 0), 0, 0.33, 0.04)
-  belly.scale.set(1.2, 0.5, 0.9)
-  crab.add(shell, belly)
-  for (const side of [1, -1]) {
-    const stalk = place(new Mesh(new CylinderGeometry(0.025, 0.03, 0.22, 5), material('#d9533a')), 0.1 * side, 0.6, 0.22)
-    crab.add(stalk, place(eye(0.08), 0.1 * side, 0.74, 0.24))
-  }
-  crab.add(legs(3, { x: 0.32, y: 0.38, z: -0.05, spread: 0.35 }, { upper: 0.28, lower: 0.4, radius: 0.04 }, '#c4462f'))
-  crab.add(claw(1, '#d9533a', 1.55), claw(-1, '#d9533a', 1.55))
-  return crab
-}
-
 export function buildScorpion(): Object3D {
   const scorpion = new Group()
   const color = '#d8a84a'
@@ -212,14 +196,6 @@ export function buildBow(): Object3D {
   const holder = new Group()
   holder.add(bow)
   return holder
-}
-
-export function buildSpear(): Object3D {
-  const spear = new Group()
-  spear.add(place(new Mesh(new CylinderGeometry(0.04, 0.045, 2.4, 6), material('#7a5230')), 0, 0.45, 0))
-  spear.add(place(new Mesh(new ConeGeometry(0.1, 0.4, 5), material('#c8ccd4')), 0, 1.85, 0))
-  spear.add(place(new Mesh(new CylinderGeometry(0.07, 0.07, 0.08, 6), material('#c8a040')), 0, 1.64, 0))
-  return spear
 }
 
 export function buildItem(category: string, color: string): Object3D {

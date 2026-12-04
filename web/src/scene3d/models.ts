@@ -1,17 +1,20 @@
 import type { Object3D } from 'three'
-import type { ItemCategory, ItemInfo } from '../api/types'
-import { buildCrab, buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
+import type { ItemCategory, ItemInfo, Rarity } from '../api/types'
+import { buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
 import animationsUrl from '../assets/models/animations.glb?url'
 import dungeonUrl from '../assets/models/dungeon.glb?url'
 import berserkerUrl from '../assets/models/hero-berserker.glb?url'
 import knightUrl from '../assets/models/hero-knight.glb?url'
+import blackKnightUrl from '../assets/models/monster-black-knight.glb?url'
 import mageUrl from '../assets/models/hero-mage.glb?url'
 import rangerUrl from '../assets/models/hero-ranger.glb?url'
+import merchantModelUrl from '../assets/models/merchant.glb?url'
 import rogueUrl from '../assets/models/hero-rogue.glb?url'
 import skeletonMageUrl from '../assets/models/monster-skeleton-mage.glb?url'
 import skeletonMinionUrl from '../assets/models/monster-skeleton-minion.glb?url'
 import skeletonRogueUrl from '../assets/models/monster-skeleton-rogue.glb?url'
 import skeletonWarriorUrl from '../assets/models/monster-skeleton-warrior.glb?url'
+import propsUrl from '../assets/models/props.glb?url'
 import weaponsUrl from '../assets/models/weapons.glb?url'
 
 export const cell = 4
@@ -20,6 +23,7 @@ export const modelUrls = {
   animations: animationsUrl,
   dungeon: dungeonUrl,
   weapons: weaponsUrl,
+  props: propsUrl,
 }
 
 const heroUrls: Record<string, string> = {
@@ -30,19 +34,20 @@ const heroUrls: Record<string, string> = {
   mage: mageUrl,
 }
 
-export const merchantUrl = rangerUrl
+export const merchantUrl = merchantModelUrl
 
 export function heroUrl(classId: string | undefined): string {
   return heroUrls[classId ?? ''] ?? knightUrl
 }
 
-type SkeletonBody = 'minion' | 'warrior' | 'rogue' | 'mage'
+type SkeletonBody = 'minion' | 'warrior' | 'rogue' | 'mage' | 'black-knight'
 
 const skeletonUrls: Record<SkeletonBody, string> = {
   minion: skeletonMinionUrl,
   warrior: skeletonWarriorUrl,
   rogue: skeletonRogueUrl,
   mage: skeletonMageUrl,
+  'black-knight': blackKnightUrl,
 }
 
 export type MonsterClip = 'Idle' | 'Sleep' | 'Walk' | 'Attack' | 'Hit' | 'Death' | 'Wake' | 'Spawn'
@@ -81,6 +86,17 @@ const creatureClips: Record<MonsterClip, string> = {
   Spawn: 'Wake',
 }
 
+const hoveringClips: Record<MonsterClip, string> = {
+  Idle: 'Idle',
+  Sleep: 'Idle',
+  Walk: 'Idle',
+  Attack: 'Attack',
+  Hit: 'Hit',
+  Death: 'Death',
+  Wake: 'Idle',
+  Spawn: 'Idle',
+}
+
 const proceduralClips: Record<MonsterClip, string> = {
   Idle: 'Idle',
   Sleep: 'Sleep',
@@ -92,15 +108,27 @@ const proceduralClips: Record<MonsterClip, string> = {
   Spawn: 'Spawn',
 }
 
+const knightClips: Record<MonsterClip, string> = {
+  Idle: '2H_Melee_Idle',
+  Sleep: 'Idle',
+  Walk: 'Walking_A',
+  Attack: '2H_Melee_Attack_Chop',
+  Hit: 'Hit_A',
+  Death: 'Death_A',
+  Wake: 'Spellcast_Raise',
+  Spawn: 'Idle',
+}
+
 const skeletonHeight = 2.7
 
-const skeletonLooks: Record<string, [SkeletonBody, string, number, string?, string?]> = {}
+const skeletonLooks: Record<string, [SkeletonBody, string, number, string?, string?]> = {
+  'black-knight': ['black-knight', '#ffffff', 1.5, 'sword-e'],
+}
 
 const builtLooks: Record<string, [() => Object3D, number]> = {
   spider: [buildSpider, 2.1],
   rat: [buildRat, 1.9],
   'rat-king': [buildRatKing, 5.2],
-  crab: [buildCrab, 2.2],
   'spider-queen': [buildSpiderQueen, 4.4],
   'dune-scorpion': [buildScorpion, 4.4],
 }
@@ -115,10 +143,11 @@ function creatureUrl(model: string): string {
 
 const creatureLooks: Record<string, [string, number, string?, boolean?]> = {
   mimic: ['mimic', 1.5, undefined, true],
-  bat: ['ghost', 1.7],
+  bat: ['bat', 1.7],
   slime: ['greenblob', 1.5],
   ghost: ['ghost-skull', 2.3],
-  cyclops: ['orc', 3.4],
+  cyclops: ['cute-cyclops', 3],
+  crab: ['cute-crab', 2.1],
   sporeling: ['mushnub', 1.6],
   drakeling: ['dragon', 1.9],
   salamander: ['dino', 2.2, '#ff8a5a'],
@@ -132,13 +161,19 @@ const creatureLooks: Record<string, [string, number, string?, boolean?]> = {
   gargoyle: ['goleling', 2.3, '#9aa0aa'],
   troll: ['orc-skull', 4.6],
   'frost-yeti': ['yeti', 4.4],
-  'black-knight': ['ninja', 4],
   'magma-golem': ['tribal', 4.6],
-  kraken: ['glub-evolved', 4.4, '#6a8aff'],
+  kraken: ['cute-cthulhu', 4.6],
   'crystal-golem': ['goleling-evolved', 4.4, '#8fe6ff'],
   'mushroom-king': ['mushroomking', 4.4],
   'storm-griffin': ['alpaking-evolved', 4.2],
   custode: ['dragon-evolved', 5.6],
+}
+
+const hoveringModels: ReadonlySet<string> = new Set(['bat', 'cute-cthulhu'])
+
+function clipsFor(model: string, procedural: boolean | undefined): Record<MonsterClip, string> {
+  if (procedural) return proceduralClips
+  return hoveringModels.has(model) ? hoveringClips : creatureClips
 }
 
 const monsterScale = 1.25
@@ -160,38 +195,47 @@ function baseLook(kind: string): MonsterLook {
   const creature = creatureLooks[kind]
   if (creature) {
     const [model, height, tint, procedural] = creature
-    return { url: creatureUrl(model), scale: height, height, clips: procedural ? proceduralClips : creatureClips, tint, procedural }
+    return { url: creatureUrl(model), scale: height, height, clips: clipsFor(model, procedural), tint, procedural }
   }
 
   const [body, tint, scale, weapon, offHand] = skeletonLooks[kind] ?? ['minion', '#ffffff', 1]
-  return { url: skeletonUrls[body], scale, height: skeletonHeight * scale, clips: skeletonClips, tint, weapon, offHand }
+  return { url: skeletonUrls[body], scale, height: skeletonHeight * scale, clips: body === 'black-knight' ? knightClips : skeletonClips, tint, weapon, offHand }
 }
 
-const weaponModels: Partial<Record<ItemCategory, [string, string?]>> = {
-  Sword: ['sword', 'sword-2h'],
-  Axe: ['axe', 'axe-2h'],
-  Dagger: ['dagger'],
-  Spear: ['spear'],
-  Staff: ['staff', 'staff'],
-  Bow: ['bow'],
-  Shield: ['shield'],
+type RarityTier = 0 | 1 | 2 | 3
+
+const rarityTiers: Record<Rarity, RarityTier> = { Common: 0, Rare: 1, Epic: 2, Legendary: 3, Exotic: 3, Platinum: 3 }
+
+type Variants = [string, string, string, string]
+
+const oneHanded: Partial<Record<ItemCategory, Variants>> = {
+  Sword: ['sword-b', 'sword', 'sword-c', 'sword-d'],
+  Axe: ['axe-a', 'axe', 'axe-c', 'axe-c'],
+  Dagger: ['dagger', 'dagger', 'dagger-a', 'dagger-b'],
+  Spear: ['spear-a', 'spear-a', 'spear-a', 'halberd'],
+  Staff: ['staff', 'staff', 'staff-b', 'staff-b'],
+  Bow: ['bow', 'bow', 'bow', 'bow'],
+  Shield: ['shield-a', 'shield', 'shield-b', 'shield-c'],
+}
+
+const twoHanded: Partial<Record<ItemCategory, Variants>> = {
+  Sword: ['sword-2h', 'sword-2h', 'sword-e', 'sword-e'],
+  Axe: ['axe-2h', 'axe-2h', 'axe-b', 'axe-b'],
+}
+
+function variantOf(item: ItemInfo, table: Partial<Record<ItemCategory, Variants>>): string | undefined {
+  return table[item.category]?.[rarityTiers[item.rarity] ?? 0]
 }
 
 export function weaponModel(item: ItemInfo | undefined): string | undefined {
   if (!item) return undefined
-
-  const models = weaponModels[item.category]
-  if (!models) return undefined
-
-  return item.twoHanded && !item.isTwin && models[1] ? models[1] : models[0]
+  if (item.twoHanded && !item.isTwin) return variantOf(item, twoHanded) ?? variantOf(item, oneHanded)
+  return variantOf(item, oneHanded)
 }
 
 export function offHandModel(item: ItemInfo | undefined): string | undefined {
   if (!item) return undefined
-  if (item.category === 'Shield') return 'shield'
-  if (item.category === 'Dagger') return 'dagger'
-  if (item.category === 'Sword') return 'sword'
-  if (item.category === 'Axe') return 'axe'
+  if (['Shield', 'Dagger', 'Sword', 'Axe'].includes(item.category)) return variantOf(item, oneHanded)
   return undefined
 }
 

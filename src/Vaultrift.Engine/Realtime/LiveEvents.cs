@@ -115,4 +115,4 @@ public sealed record MonsterEnvenomed(int HeroId, int MonsterId, int Damage, int
 
 public sealed record LiveExoticTriggered(int HeroId, ExoticPower Power, int? MonsterId = null, int Amount = 0) : LiveEvent;
 
-public sealed record LiveRewardGranted(int HeroId, string ItemName, bool Stashed) : LiveEvent;
+public sealed record LiveRewardGranted(int HeroId, string ItemName, bool Stashed, RewardKind Kind = RewardKind.New, string? ItemId = null) : LiveEvent;

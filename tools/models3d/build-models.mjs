@@ -3,17 +3,57 @@ import { ALL_EXTENSIONS, EXTMeshoptCompression } from '@gltf-transform/extension
 import { prune, dedup, quantize, resample, weld, mergeDocuments, unpartition } from '@gltf-transform/functions';
 import { MeshoptEncoder, MeshoptDecoder } from 'meshoptimizer';
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
 await MeshoptEncoder.ready; await MeshoptDecoder.ready;
 const io = new NodeIO().registerExtensions(ALL_EXTENSIONS).registerDependencies({ 'meshopt.encoder': MeshoptEncoder, 'meshopt.decoder': MeshoptDecoder });
-const [KK, OUT, QM] = process.argv.slice(2);
-if (!KK || !OUT || !QM) throw new Error('Usage: node build-models.mjs <kaykit-folder> <output-folder> <ultimate-monsters-folder>');
-const ADV = `${KK}/KayKit-Character-Pack-Adventures-1.0/addons/kaykit_character_pack_adventures`;
-const SKL = `${KK}/KayKit-Character-Pack-Skeletons-1.0/addons/kaykit_character_pack_skeletons`;
-const DUN = `${KK}/KayKit-Dungeon-Remastered-1.0/addons/kaykit_dungeon_remastered/Assets/gltf`;
+const [PACKS, OUT] = process.argv.slice(2);
+if (!PACKS || !OUT) throw new Error('Usage: node build-models.mjs <packs-folder> <output-folder> (see CREDITS.md for the folders it expects)');
+const ADV = `${PACKS}/adventurers-1/addons/kaykit_character_pack_adventures`;
+const HEROES = `${PACKS}/adventurers/Characters/gltf`;
+const SKL = `${PACKS}/skeletons`;
+const RIG = `${PACKS}/animations/Animations/gltf/Rig_Medium`;
+const DUN = `${PACKS}/dungeon/addons/kaykit_dungeon_remastered/Assets/gltf`;
+const QM = `${PACKS}/ultimate-monsters`;
+const CM = `${PACKS}/cute-monsters`;
+const FW = `${PACKS}/fantasy-weapons`;
+const AM = `${PACKS}/animated-monsters`;
 fs.mkdirSync(OUT, { recursive: true });
 
-const heroClips = ['Idle','2H_Melee_Idle','Walking_A','Running_A','1H_Melee_Attack_Chop','1H_Melee_Attack_Stab','2H_Melee_Attack_Slice','2H_Melee_Attack_Chop','2H_Melee_Attack_Stab','Unarmed_Idle','Unarmed_Melee_Attack_Punch_A','Dualwield_Melee_Attack_Stab','2H_Ranged_Shoot','1H_Ranged_Shoot','Spellcast_Shoot','Spellcast_Raise','Hit_A','Block_Hit','Death_A','Death_A_Pose','Cheer','Use_Item','PickUp','Interact'];
-const skeletonClips = ['Idle','Idle_Combat','Walking_D_Skeletons','Walking_A','1H_Melee_Attack_Chop','Unarmed_Melee_Attack_Punch_A','Spellcast_Shoot','Hit_A','Death_A','Death_A_Pose','Skeletons_Awaken_Standing','Skeleton_Inactive_Standing_Pose','Taunt','Spawn_Ground'];
+const clipSources = {
+  Idle: ['General', 'Idle_A'],
+  '2H_Melee_Idle': ['CombatMelee', 'Melee_2H_Idle'],
+  Walking_A: ['MovementBasic', 'Walking_A'],
+  Running_A: ['MovementBasic', 'Running_A'],
+  '1H_Melee_Attack_Chop': ['CombatMelee', 'Melee_1H_Attack_Chop'],
+  '1H_Melee_Attack_Stab': ['CombatMelee', 'Melee_1H_Attack_Stab'],
+  '2H_Melee_Attack_Slice': ['CombatMelee', 'Melee_2H_Attack_Slice'],
+  '2H_Melee_Attack_Chop': ['CombatMelee', 'Melee_2H_Attack_Chop'],
+  '2H_Melee_Attack_Stab': ['CombatMelee', 'Melee_2H_Attack_Stab'],
+  Unarmed_Idle: ['CombatMelee', 'Melee_Unarmed_Idle'],
+  Unarmed_Melee_Attack_Punch_A: ['CombatMelee', 'Melee_Unarmed_Attack_Punch_A'],
+  Dualwield_Melee_Attack_Stab: ['CombatMelee', 'Melee_Dualwield_Attack_Stab'],
+  '2H_Ranged_Shoot': ['CombatRanged', 'Ranged_2H_Shoot'],
+  '1H_Ranged_Shoot': ['CombatRanged', 'Ranged_1H_Shoot'],
+  Spellcast_Shoot: ['CombatRanged', 'Ranged_Magic_Shoot'],
+  Spellcast_Raise: ['CombatRanged', 'Ranged_Magic_Raise'],
+  Hit_A: ['General', 'Hit_A'],
+  Block_Hit: ['CombatMelee', 'Melee_Block_Hit'],
+  Death_A: ['General', 'Death_A'],
+  Death_A_Pose: ['General', 'Death_A_Pose'],
+  Cheer: ['Simulation', 'Cheering'],
+  Use_Item: ['General', 'Use_Item'],
+  PickUp: ['General', 'PickUp'],
+  Interact: ['General', 'Interact'],
+  Idle_Combat: ['Special', 'Skeletons_Idle'],
+  Walking_D_Skeletons: ['Special', 'Skeletons_Walking'],
+  Skeletons_Awaken_Standing: ['Special', 'Skeletons_Awaken_Standing'],
+  Skeleton_Inactive_Standing_Pose: ['Special', 'Skeletons_Inactive_Standing_Pose'],
+  Taunt: ['Special', 'Skeletons_Taunt'],
+  Spawn_Ground: ['General', 'Spawn_Ground'],
+};
 
 async function finish(doc, name) {
   for (const accessor of doc.getRoot().listAccessors()) if (accessor.listParents().every(p => p.propertyType === 'Root')) accessor.dispose();
@@ -33,15 +73,57 @@ async function character(file, name, clips, dropMeshes) {
 }
 
 const weaponLike = n => /Sword|Shield|Axe|Mug|Spellbook|Wand|Staff|Crossbow|Knife|Throwable/.test(n);
-await character(`${SKL}/Characters/gltf/Skeleton_Minion.glb`, 'animations', [...new Set([...heroClips, ...skeletonClips])], () => true);
+{
+  const doc = new Document();
+  const scene = doc.createScene('animations');
+  const sources = [...new Set(Object.values(clipSources).map(([file]) => file))];
+  for (const file of sources) {
+    const part = await io.read(`${RIG}/Rig_Medium_${file}.glb`);
+    const wanted = new Map(Object.entries(clipSources).filter(([, [from]]) => from === file).map(([name, [, clip]]) => [clip, name]));
+    for (const anim of part.getRoot().listAnimations()) {
+      const source = anim.getName();
+      const name = wanted.get(source);
+      if (name) { anim.setName(name); wanted.delete(source); } else { anim.listChannels().forEach(c => c.dispose()); anim.listSamplers().forEach(s => s.dispose()); anim.dispose(); }
+    }
+    for (const name of Object.entries(clipSources).filter(([, [from]]) => from === file).map(([name]) => name))
+      if (!part.getRoot().listAnimations().some(anim => anim.getName() === name)) throw new Error(`animations: ${file} has no clip for ${name}`);
+    for (const node of part.getRoot().listNodes()) if (node.getMesh()) { node.getMesh().dispose(); node.setMesh(null); }
+    for (const skin of part.getRoot().listSkins()) skin.dispose();
+    const map = mergeDocuments(doc, part);
+    const partScene = map.get(part.getRoot().listScenes()[0]);
+    if (scene.listChildren().length === 0) {
+      for (const child of partScene.listChildren()) scene.addChild(child);
+    } else {
+      const bones = new Map();
+      for (const root of scene.listChildren()) root.traverse(node => bones.set(node.getName(), node));
+      for (const anim of part.getRoot().listAnimations()) {
+        for (const channel of map.get(anim).listChannels()) channel.setTargetNode(bones.get(channel.getTargetNode().getName()));
+      }
+      for (const child of partScene.listChildren()) child.traverse(node => node.dispose());
+    }
+    partScene.dispose();
+  }
+  doc.getRoot().setDefaultScene(scene);
+  for (const s of doc.getRoot().listScenes()) if (s !== scene) s.dispose();
+  await finish(doc, 'animations');
+}
 const none = [];
-await character(`${ADV}/Characters/gltf/Knight.glb`, 'hero-knight', none, weaponLike);
-await character(`${ADV}/Characters/gltf/Barbarian.glb`, 'hero-berserker', none, weaponLike);
-await character(`${ADV}/Characters/gltf/Rogue_Hooded.glb`, 'hero-ranger', none, weaponLike);
-await character(`${ADV}/Characters/gltf/Rogue.glb`, 'hero-rogue', none, weaponLike);
-await character(`${ADV}/Characters/gltf/Mage.glb`, 'hero-mage', none, weaponLike);
+await character(`${HEROES}/Knight.glb`, 'hero-knight', none, weaponLike);
+await character(`${HEROES}/Barbarian.glb`, 'hero-berserker', none, weaponLike);
+await character(`${HEROES}/Ranger.glb`, 'hero-ranger', none, weaponLike);
+await character(`${HEROES}/Rogue.glb`, 'hero-rogue', none, weaponLike);
+await character(`${HEROES}/Mage.glb`, 'hero-mage', none, weaponLike);
+await character(`${HEROES}/Rogue_Hooded.glb`, 'merchant', none, weaponLike);
+{
+  const doc = await io.read(`${HEROES}/Knight.glb`);
+  for (const anim of doc.getRoot().listAnimations()) { anim.listChannels().forEach(c => c.dispose()); anim.listSamplers().forEach(s => s.dispose()); anim.dispose(); }
+  for (const node of doc.getRoot().listNodes()) if (node.getMesh() && weaponLike(node.getName())) { node.getMesh().dispose(); node.dispose(); }
+  const dark = fs.readFileSync(new URL('./black-knight-texture.png', import.meta.url));
+  for (const texture of doc.getRoot().listTextures()) texture.setImage(dark).setMimeType('image/png');
+  await finish(doc, 'monster-black-knight');
+}
 for (const s of ['Minion', 'Warrior', 'Rogue', 'Mage'])
-  await character(`${SKL}/Characters/gltf/Skeleton_${s}.glb`, `monster-skeleton-${s.toLowerCase()}`, none, () => false);
+  await character(`${SKL}/characters/gltf/Skeleton_${s}.glb`, `monster-skeleton-${s.toLowerCase()}`, none, () => false);
 
 async function kit(name, entries) {
   const doc = new Document();
@@ -96,7 +178,7 @@ await kit('dungeon', [
   ['column', `${DUN}/column.gltf.glb`],
   ['stool', `${DUN}/stool.gltf.glb`],
 ]);
-const A = `${ADV}/Assets/gltf`, S = `${SKL}/Assets/gltf`;
+const A = `${ADV}/Assets/gltf`, S = `${SKL}/assets/gltf`;
 await kit('weapons', [
   ['sword', `${A}/sword_1handed.gltf`], ['sword-2h', `${A}/sword_2handed.gltf`],
   ['axe', `${A}/axe_1handed.gltf`], ['axe-2h', `${A}/axe_2handed.gltf`],
@@ -105,6 +187,22 @@ await kit('weapons', [
   ['spellbook', `${A}/spellbook_closed.gltf`], ['arrow', `${A}/arrow.gltf`],
   ['skeleton-blade', `${S}/Skeleton_Blade.gltf`], ['skeleton-axe', `${S}/Skeleton_Axe.gltf`], ['skeleton-staff', `${S}/Skeleton_Staff.gltf`],
   ['skeleton-shield', `${S}/Skeleton_Shield_Small_A.gltf`],
+  ...['sword_B', 'sword_C', 'sword_D', 'sword_E', 'axe_A', 'axe_B', 'axe_C', 'halberd', 'dagger_A', 'dagger_B', 'spear_A', 'staff_B', 'shield_A', 'shield_B', 'shield_C']
+    .map(file => [file.toLowerCase().replace(/_/g, '-'), `${FW}/Assets/gltf/${file}.gltf`]),
+]);
+
+const H = `${PACKS}/halloween/Assets/gltf`, NAT = `${PACKS}/forest/Assets/gltf`, FUR = `${PACKS}/furniture/Assets/gltf`, RES = `${PACKS}/resources/Assets/gltf`;
+await kit('props', [
+  ['coffin', `${H}/coffin.gltf`], ['gravestone', `${H}/gravestone.gltf`], ['candles', `${H}/candle_triple.gltf`],
+  ['skull-candle', `${H}/skull_candle.gltf`], ['ribcage', `${H}/ribcage.gltf`], ['bone', `${H}/bone_A.gltf`],
+  ['lantern', `${H}/lantern_standing.gltf`], ['shrine', `${H}/shrine_candles.gltf`],
+  ['bush', `${NAT}/Bush_1_G_Color1.gltf`], ['bush-low', `${NAT}/Bush_1_D_Color1.gltf`], ['rock', `${NAT}/Rock_1_C_Color1.gltf`],
+  ['rock-mossy', `${NAT}/Rock_2_B_Color1.gltf`], ['boulder', `${NAT}/Rock_3_E_Color1.gltf`], ['grass-tuft', `${NAT}/Grass_2_C_Color1.gltf`],
+  ['tree', `${NAT}/Tree_1_A_Color1.gltf`],
+  ['armchair', `${FUR}/armchair.gltf`], ['cabinet', `${FUR}/cabinet_medium_decorated.gltf`], ['shelf', `${FUR}/shelf_B_large_decorated.gltf`],
+  ['lamp', `${FUR}/lamp_standing.gltf`], ['chair', `${FUR}/chair_A.gltf`], ['frame', `${FUR}/pictureframe_standing_A.gltf`],
+  ['gold', `${RES}/Gold_Nuggets.gltf`], ['iron', `${RES}/Iron_Nugget_Large.gltf`], ['copper-bars', `${RES}/Copper_Bars_Stack_Small.gltf`],
+  ['pallet', `${RES}/Pallet_Wood_Covered_A.gltf`], ['logs', `${RES}/Wood_Log_Stack.gltf`], ['stones', `${RES}/Stone_Chunks_Large.gltf`],
 ]);
 
 const clipSets = {
@@ -115,20 +213,20 @@ const clipSets = {
 };
 
 const monsters = [
-  ['Big', 'Demon', 'BigArmed'], ['Big', 'Dino', 'Big'], ['Big', 'Orc', 'BigArmed'],
-  ['Big', 'Orc_Skull', 'BigArmed'], ['Big', 'Yeti', 'Big'], ['Big', 'Ninja', 'BigArmed'], ['Big', 'Tribal', 'Big'],
+  ['Big', 'Demon', 'BigArmed'], ['Big', 'Dino', 'Big'],
+  ['Big', 'Orc_Skull', 'BigArmed'], ['Big', 'Yeti', 'Big'], ['Big', 'Tribal', 'Big'],
   ['Big', 'MushroomKing', 'BigArmed'],
   ['Blob', 'GreenBlob', 'Blob'], ['Blob', 'Mushnub', 'Blob'], ['Blob', 'Mushnub_Evolved', 'Blob'], ['Blob', 'Fish', 'Blob'],
   ['Blob', 'PinkBlob', 'Blob'], ['Blob', 'GreenSpikyBlob', 'Blob'],
-  ['Flying', 'Ghost', 'Flying'], ['Flying', 'Ghost_Skull', 'Flying'], ['Flying', 'Dragon', 'Flying'], ['Flying', 'Armabee', 'Flying'],
+  ['Flying', 'Ghost_Skull', 'Flying'], ['Flying', 'Dragon', 'Flying'], ['Flying', 'Armabee', 'Flying'],
   ['Flying', 'Squidle', 'Flying'], ['Flying', 'Goleling', 'Flying'], ['Flying', 'Goleling_Evolved', 'Flying'],
-  ['Flying', 'Glub_Evolved', 'Flying'], ['Flying', 'Alpaking_Evolved', 'Flying'],
+  ['Flying', 'Alpaking_Evolved', 'Flying'],
   ['Flying', 'Dragon_Evolved', 'Flying'],
 ];
 
-for (const [group, name, set] of monsters) {
-  const doc = await io.read(`${QM}/${group}/glTF/${name}.gltf`);
-  const clips = clipSets[set];
+async function monster(file, name, clips, recolor = {}) {
+  const doc = await io.read(file);
+  for (const material of doc.getRoot().listMaterials()) if (recolor[material.getName()]) material.setBaseColorFactor(recolor[material.getName()]);
   const wanted = new Map(Object.entries(clips).map(([standard, source]) => [source, standard]));
   for (const anim of doc.getRoot().listAnimations()) {
     const source = anim.getName().replace(/^.*\|/, '');
@@ -150,7 +248,28 @@ for (const [group, name, set] of monsters) {
   const holder = doc.createNode('Monster').setScale([1 / height, 1 / height, 1 / height]);
   for (const child of scene.listChildren()) holder.addChild(child);
   scene.addChild(holder);
-  await finish(doc, `monster-${name.toLowerCase().replace(/_/g, '-')}`);
+  await finish(doc, `monster-${name}`);
+}
+
+for (const [group, name, set] of monsters) {
+  await monster(`${QM}/${group}/glTF/${name}.gltf`, name.toLowerCase().replace(/_/g, '-'), clipSets[set]);
+}
+
+const cuteClips = {
+  Ground: { Idle: 'Idle', Walk: 'Walk', Attack: 'Bite_Front', Hit: 'HitRecieve', Death: 'Death', Wake: 'Yes' },
+  Flying: { Idle: 'Flying', Attack: 'Bite_Front', Hit: 'HitRecieve', Death: 'Death' },
+};
+
+const fbx2gltf = path.join(path.dirname(createRequire(import.meta.url).resolve('fbx2gltf')), 'bin', os.type(), os.type() === 'Windows_NT' ? 'FBX2glTF.exe' : 'FBX2glTF');
+const converted = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultrift-fbx-'));
+execFileSync(fbx2gltf, ['--binary', '--input', `${AM}/FBX/Bat.fbx`, '--output', `${converted}/Bat`], { stdio: 'ignore' });
+await monster(`${converted}/Bat.glb`, 'bat', { Idle: 'Bat_Flying', Attack: 'Bat_Attack', Hit: 'Bat_Hit', Death: 'Bat_Death' }, { Main: [0.09, 0.06, 0.14, 1] });
+fs.rmSync(converted, { recursive: true, force: true });
+
+const cuteMonsters = [['Cthulhu', 'Flying'], ['Cyclops', 'Ground'], ['Crab', 'Ground']];
+
+for (const [name, set] of cuteMonsters) {
+  await monster(`${CM}/glTF/${name}.gltf`, `cute-${name.toLowerCase()}`, cuteClips[set]);
 }
 
 {

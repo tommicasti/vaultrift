@@ -114,6 +114,21 @@ public sealed partial class Player : Creature
 
     public const int MaxAttackSpeed = 35;
 
+    public bool TryReforge(string itemId, ItemInstance replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        var entry = _equipment.Values
+            .Concat(Inventory.Entries)
+            .FirstOrDefault(candidate => candidate.Item.Id == itemId);
+
+        if (entry is null)
+            return false;
+
+        entry.Item = replacement;
+        return true;
+    }
+
     public override Stats CombatStats => StatsFor(EquipmentSlot.MainHand);
 
     public Stats OffHandStats => StatsFor(EquipmentSlot.OffHand);

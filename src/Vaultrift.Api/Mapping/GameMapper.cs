@@ -270,7 +270,7 @@ public static class GameMapper
         WaystoneTouched e => new("WaystoneTouched", Amount: e.Destinations),
         GraveAwaits e => new("GraveAwaits", X: e.At.X, Y: e.At.Y, Amount: e.Count),
         HeroLost => new("HeroLost"),
-        RewardGranted e => new("RewardGranted", Item: ToItemResponse(e.Item), Amount: e.Stashed ? 1 : 0),
+        RewardGranted e => new("RewardGranted", Item: ToItemResponse(e.Item), Amount: e.Stashed ? 1 : 0, Reason: e.Kind.ToString()),
         Traveled e => new("Traveled", X: e.Start.X, Y: e.Start.Y, Floor: e.Floor),
         TravelRejected e => new("TravelRejected", Reason: e.Reason.ToString()),
         TotemAwakened e => new("TotemAwakened", EnemyId: e.EnemyId, Price: e.Price),

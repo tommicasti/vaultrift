@@ -60,7 +60,9 @@ public sealed class VaultFloors : IFloorProvider
     public const int HardLevelBonus = 2;
     public const int HardEarlyLevelBonus = 1;
     public const int HardEarlyFloors = 5;
-    public const int CyclopsFirstFloor = 4;
+    public const int HeavyMonstersFirstFloor = 4;
+
+    private static readonly HashSet<string> HeavyMonsters = ["cyclops", "gargoyle"];
 
     public Difficulty Difficulty { get; }
 
@@ -75,7 +77,7 @@ public sealed class VaultFloors : IFloorProvider
     {
         ArgumentNullException.ThrowIfNull(biome);
 
-        var allowed = biome.MonsterIds.Where(id => id != "cyclops" || floor >= CyclopsFirstFloor).ToList();
+        var allowed = biome.MonsterIds.Where(id => !HeavyMonsters.Contains(id) || floor >= HeavyMonstersFirstFloor).ToList();
         return allowed.Count > 0 ? allowed : biome.MonsterIds;
     }
 

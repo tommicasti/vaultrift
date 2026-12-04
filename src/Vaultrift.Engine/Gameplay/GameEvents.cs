@@ -192,7 +192,7 @@ public sealed record SpareWeaponTaken(ItemInstance Item) : GameEvent;
 
 public sealed record HeroLost : GameEvent;
 
-public sealed record RewardGranted(ItemInstance Item, bool Stashed) : GameEvent;
+public sealed record RewardGranted(ItemInstance Item, bool Stashed, RewardKind Kind = RewardKind.New) : GameEvent;
 
 public sealed record WeaponImbued(ItemInstance Weapon) : GameEvent;
 
