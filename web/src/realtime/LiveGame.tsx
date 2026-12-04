@@ -32,6 +32,7 @@ import { RoomConnection } from './roomConnection'
 import type { EquippedItem } from '../api/types'
 import type { LiveActionResponse, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
 import './live.css'
+import { rewardNote } from '../game/rewardNote'
 
 const HeroPortrait3D = lazy(() => import('../scene3d/HeroPortrait3D'))
 
@@ -434,8 +435,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           case 'RewardGranted': {
             const winner = snapshot.heroes.find(hero => hero.id === event.heroId)
             if (event.heroId === welcome.heroId)
-              notes.push(event.missed ? `The Custode leaves you ${event.itemName}: your backpack is full, so it waits in the deposit.` : `The Custode leaves you ${event.itemName}.`)
-            else if (winner) notes.push(`${winner.name} receives ${event.itemName}.`)
+              notes.push(rewardNote(event.reason, event.itemName ?? 'a reward', event.missed))
+            else if (winner) notes.push(event.reason === 'Reforged' ? `${winner.name}'s dragon weapon is reforged: ${event.itemName}.` : `${winner.name} receives ${event.itemName}.`)
             break
           }
           case 'MimicSprang':

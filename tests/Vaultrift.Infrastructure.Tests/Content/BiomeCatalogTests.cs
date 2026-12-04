@@ -59,4 +59,16 @@ public class BiomeCatalogTests
         Assert.Equal(TerrainShape.Cluster, BiomeCatalog.Get("mines").Terrain?.Shape);
         Assert.Equal(TerrainShape.Stream, BiomeCatalog.Get("sky").Terrain?.Shape);
     }
+
+    [Fact]
+    public void NoMonster_CrowdsMoreThanThreeBiomes()
+    {
+        var crowded = BiomeCatalog.All
+            .SelectMany(biome => biome.MonsterIds)
+            .GroupBy(id => id)
+            .Where(group => group.Count() > 3)
+            .Select(group => group.Key);
+
+        Assert.Empty(crowded);
+    }
 }

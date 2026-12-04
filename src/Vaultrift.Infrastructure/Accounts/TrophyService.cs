@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Vaultrift.Engine.Gameplay;
 using Vaultrift.Engine.Items;
 using Vaultrift.Infrastructure.Content;
+using Vaultrift.Infrastructure.Levels;
 using Vaultrift.Infrastructure.Persistence;
 
 namespace Vaultrift.Infrastructure.Accounts;
@@ -86,6 +87,12 @@ public sealed class TrophyService
         bool Wants(string id) => !unlocked.ContainsKey(id);
         var earned = new List<string>();
 
+        void Count(string trophy, string counter, int amount, long goal)
+        {
+            if (amount > 0 && Wants(trophy) && _accounts.AddToCounter(accountId, counter, amount) >= goal)
+                earned.Add(trophy);
+        }
+
         if (feats.Slew && Wants(TrophyCatalog.FirstBlood))
             earned.Add(TrophyCatalog.FirstBlood);
 
@@ -103,6 +110,26 @@ public sealed class TrophyService
 
         if (feats.Coins > 0 && Wants(TrophyCatalog.Rich) && _accounts.AddToCounter(accountId, TrophyCatalog.CoinsCounter, feats.Coins) >= TrophyCatalog.RichGoal)
             earned.Add(TrophyCatalog.Rich);
+
+        Count(TrophyCatalog.MonsterHunter, TrophyCatalog.KillsCounter, feats.Kills, TrophyCatalog.MonsterHunterGoal);
+        Count(TrophyCatalog.BossHunter, TrophyCatalog.BossesCounter, feats.Bosses, TrophyCatalog.BossHunterGoal);
+        Count(TrophyCatalog.SharpEye, TrophyCatalog.CritsCounter, feats.Crits, TrophyCatalog.SharpEyeGoal);
+        Count(TrophyCatalog.GoodCustomer, TrophyCatalog.PurchasesCounter, feats.Purchases, TrophyCatalog.GoodCustomerGoal);
+
+        Count(TrophyCatalog.Legendary, TrophyCatalog.LegendariesCounter, feats.Legendaries, TrophyCatalog.LegendaryGoal);
+        Count(TrophyCatalog.NotFooled, TrophyCatalog.MimicsCounter, feats.Mimics, TrophyCatalog.NotFooledGoal);
+
+        if (feats.FloorReached >= VaultFloors.FinalFloor && feats.Falls == 0 && Wants(TrophyCatalog.IntoTheDepths))
+            earned.Add(TrophyCatalog.IntoTheDepths);
+
+        if (feats.Level >= TrophyCatalog.VeteranLevel && Wants(TrophyCatalog.Veteran))
+            earned.Add(TrophyCatalog.Veteran);
+
+        if (feats.DragonTier >= ItemCatalog.DragonShardTiers && Wants(TrophyCatalog.DragonForged))
+            earned.Add(TrophyCatalog.DragonForged);
+
+        if (feats.ConqueredTogether && Wants(TrophyCatalog.BrothersInArms))
+            earned.Add(TrophyCatalog.BrothersInArms);
 
         if (feats.Conquered is { } difficulty)
         {

@@ -1,3 +1,4 @@
+import { rewardNote } from './rewardNote'
 import type {
   SpellRejectReason,
   TradeRejectReason,
@@ -343,9 +344,7 @@ export function describeEvent(event: GameEvent, enemyNames: ReadonlyMap<number, 
     case 'HeroLost':
       return 'Your journey ends here.'
     case 'RewardGranted':
-      return (event.amount ?? 0) > 0
-        ? `The Custode leaves you ${event.item?.name ?? 'a reward'}: your backpack is full, so it waits in the deposit.`
-        : `The Custode leaves you ${event.item?.name ?? 'a reward'}.`
+      return rewardNote(event.reason, event.item?.name ?? 'a reward', (event.amount ?? 0) > 0)
     case 'VaultConquered':
       return 'The Custode falls. The rift closes, and the vault is yours!'
   }

@@ -844,3 +844,131 @@ Ora, quando premi attacco:
   - c'è una nuova icona nello spritesheet (indice 119) e un modello 3D a terra;
   - la riga "Attack speed +X%" compare con le frecce di confronto in inventario, e come "Speed" nel confronto del mercante;
   - `PlayerResponse` e `StatsPreviewResponse` hanno il nuovo campo opzionale `attackSpeed`.
+
+### Modelli 3D: pacchetto Cute Animated Monsters
+
+- **Pacchetto:** Cute Animated Monsters di Quaternius (CC0). `tools/models3d/build-models.mjs` ora vuole un quarto argomento, la cartella del pacchetto. I modelli già presenti escono identici byte per byte.
+- **Sostituzioni:**
+
+  | Mostro | Prima | Ora |
+  |---|---|---|
+  | Pipistrello | fantasmino (`ghost`) | `cute-bat` |
+  | Ciclope | orco | `cute-cyclops` |
+  | Kraken | `glub-evolved` tinto di blu | `cute-cthulhu` |
+  | Granchio | modello costruito nel codice | `cute-crab` |
+
+  `buildCrab` è stato tolto da `creatures.ts`.
+- **Animazioni:**
+  - creature di terra: Idle, Walk, Attack ← Bite_Front, Hit ← HitRecieve, Death, Wake ← Yes;
+  - pipistrello e Cthulhu hanno solo il volo, quindi `Flying` diventa Idle e il client usa `hoveringClips` (Walk, Sleep, Wake e Spawn → Idle).
+- **Restano da sistemare:** arpia (oggi `squidle`), grifone (`alpaking-evolved`), gargoyle (`goleling`), cavaliere nero (`ninja`). Le due generazioni gratuite di Weave erano già state usate.
+- **Per il futuro mondo aperto:**
+  - KayKit Skeletons 1.1 (minion, guerriero, ladro, mago, con armi e scudi) e KayKit Character Animations 1.1 (rig Medium e Large) sono pronti per un bioma cimitero con nebbia e cripte, con un boss scheletro;
+  - dal pacchetto Cute restano Alien, Bee, Cactus, Demon, GreenDemon, Mushroom, Skull, Tree, YellowDragon, Yeti e gli animali.
+
+### Cavaliere nero e armi diverse per rarità
+
+- **Cavaliere nero** (boss del Castello): non usa più il ninja, ma il cavaliere KayKit con la texture ricolorata:
+  - metallo nero-viola, mantello viola scuro, oro tendente al rosso;
+  - `tools/models3d/black-knight-texture.py` produce `black-knight-texture.png`, che lo script mette nel modello `monster-black-knight.glb`;
+  - ha le ossa degli eroi, quindi usa le animazioni condivise (`knightClips`): guardia a due mani, passo, fendente a due mani, colpo, morte, braccio alzato al risveglio;
+  - impugna lo spadone `sword-e`.
+- **Armi per rarità** (KayKit Fantasy Weapons Bits, CC0), scelte da `weaponModel` e `offHandModel` in `models.ts`:
+
+  | Arma | Comune | Rara | Epica | Leggendaria (anche Exotic e Platinum) |
+  |---|---|---|---|---|
+  | Spada | sword-b | sword | sword-c (sciabola) | sword-d (stocco) |
+  | Spadone | sword-2h | sword-2h | sword-e | sword-e |
+  | Ascia | axe-a | axe | axe-c (mannaia) | axe-c |
+  | Ascia a due mani | axe-2h | axe-2h | axe-b | axe-b |
+  | Pugnale | dagger | dagger | dagger-a | dagger-b (sai) |
+  | Lancia | spear-a | spear-a | spear-a | halberd |
+  | Bastone | staff | staff | staff-b | staff-b |
+  | Scudo | shield-a | shield | shield-b | shield-c |
+
+  - le armi gemelle usano lo stesso modello in entrambe le mani;
+  - la lancia non è più costruita nel codice (`buildSpear` tolto); l'arco sì.
+- **Modelli non più usati, tolti:** `monster-ninja`, `monster-orc`, `monster-glub-evolved`, `monster-ghost`.
+
+### Armi del drago che si riforgiano, pipistrello nuovo, mostri distribuiti meglio
+
+- **Armi del drago (`DragonReward.Grant`):**
+  - prima, ogni vittoria sul Custode aggiungeva una copia nuova dell'arma della classe, con il grado fissato dalla difficoltà (Normale I, Difficile II, Hardcore III). Le copie erano vincolate, non vendibili, e si accumulavano;
+  - ora la prima vittoria forgia l'arma al grado della difficoltà. Ogni vittoria successiva **riforgia** quella che hai già (equipaggiata, nello zaino o nel deposito) al grado successivo, con lo stesso elemento per il bastone del mago. Lama ed Egida del cavaliere salgono insieme;
+  - tetto: II in Normale e Difficile, III solo in Hardcore (`PeakFor`). Se l'arma è già al tetto, il Custode lascia un oggetto leggendario a caso (`RewardKind.Mastered`);
+  - `Player.TryReforge` sostituisce l'oggetto nella stessa voce, quindi un'arma impugnata resta in mano. `VaultService.Reforge` fa lo stesso nel deposito. `IVaultSaver` espone ora `Deposit` e `Reforge`;
+  - gli eventi `RewardGranted` e `LiveRewardGranted` hanno `Kind` (New, Reforged, Mastered), inviato al client come `reason`. I messaggi stanno in `game/rewardNote.ts`;
+  - la descrizione delle armi del drago spiega la nuova regola;
+  - salvataggi compatibili: gli Id delle armi non cambiano;
+  - si cercano solo l'eroe che ha vinto e il deposito, non gli altri eroi dell'account.
+- **Pipistrello:** il modello carino (una testa con le ali) è stato sostituito dal pipistrello di LowPoly Animated Monsters di Quaternius (CC0), che ha corpo, orecchie, ali e pancia. Il pacchetto esiste solo in FBX: lo script lo converte con `FBX2glTF` (dipendenza npm `fbx2gltf`) e schiarisce un po' il corpo, che in origine è quasi nero. Ha solo il volo (Idle), quindi usa `hoveringClips`.
+- **Mostri per bioma:** il pipistrello era in 7 biomi su 11 e il ragno in 4. Ora nessun mostro supera i 3 biomi (c'è un test):
+
+  | Bioma | Prima | Ora |
+  |---|---|---|
+  | Foresta | ragno, pipistrello, slime | ragno, slime, arpia |
+  | Deserto | ratto, ragno, ciclope | ratto, salamandra, ciclope |
+  | Picchi gelati | pipistrello, fantasma, ciclope | fantasma, ciclope, shardling |
+  | Castello | ratto, fantasma, ciclope | ratto, fantasma, gargoyle |
+  | Palude | slime, ragno, pipistrello | slime, ragno, anguilla |
+  | Tempio del cielo | arpia, gargoyle, pipistrello | arpia, gargoyle, puffball |
+
+  Il pipistrello resta in Cripta, Vulcano e Miniere; il ragno in Foresta, Palude e Grotta fungina. Il gargoyle, come il ciclope, compare solo dal piano 4 (`HeavyMonstersFirstFloor`).
+
+### Eroi KayKit 2.0, oggetti dei biomi, 10 trofei nuovi
+
+- **Eroi e scheletri sul rig nuovo:**
+  - gli eroi vengono da Adventurers 2.0: cavaliere, barbaro (berserker), ranger (ora c'è un ranger vero, prima era il ladro col cappuccio), ladra, maga. Il mercante usa il ladro col cappuccio (`merchant.glb`);
+  - gli scheletri vengono da Skeletons 1.1, il cavaliere nero dal cavaliere 2.0 con la texture ricolorata;
+  - il rig 2.0 (Rig_Medium) ha le stesse 23 ossa con gli stessi nomi, ma pose di riposo diverse: le animazioni 1.0 sul rig nuovo davano pose sbagliate. Le animazioni ora vengono da KayKit Character Animations 1.1;
+  - lo script le rinomina con i nomi di prima (`Melee_1H_Attack_Chop` → `1H_Melee_Attack_Chop`, `Ranged_Magic_Raise` → `Spellcast_Raise`, `Skeletons_Walking` → `Walking_D_Skeletons`…), quindi il codice del client non cambia. La tabella è `clipSources` in `build-models.mjs`;
+  - i file di animazione sono 7 (General, MovementBasic, CombatMelee, CombatRanged, Simulation, Special…) e ognuno ha il suo scheletro. Nel file unico le tracce vengono ricollegate a un solo scheletro: con le copie, three.js rinominava le ossa (`hips_1`…) e le animazioni non trovavano più le ossa. `animations.glb` passa da 769 a 503 KB;
+  - `dress` riconosce anche `BearHat` e `HelmetVisor` come copricapo, che spariscono se lo slot testa è vuoto.
+- **Script dei modelli:** ora prende una sola cartella con tutti i pacchetti, ognuno con un nome fisso (tabella in `CREDITS.md`).
+- **Oggetti dei biomi (`props.glb`, `Decor.tsx`):** un kit di 27 modelli, accanto alle forme fatte nel codice:
+
+  | Bioma | Oggetti nuovi |
+  |---|---|
+  | Cripta | bare, lapidi, candelabri, teschi con candela, gabbie toraciche, ossa, piccoli santuari |
+  | Foresta | cespugli, rocce col muschio, ciuffi d'erba, alberi |
+  | Palude | cespugli bassi, rocce col muschio, ciuffi d'erba |
+  | Rovine sommerse | massi, rocce col muschio, erba |
+  | Castello | poltrone, credenze, scaffali, lampade, sedie, quadri |
+  | Miniere | pepite d'oro e di ferro, lingotti, bancali, cataste di tronchi, pietre |
+
+  I mobili (`faceWall`) danno le spalle al muro e restano dentro la casella, calcolando la loro profondità. Gli altri oggetti hanno una rotazione a caso. Ogni oggetto è un `InstancedMesh`, quindi una sola chiamata di disegno per tipo.
+- **10 trofei nuovi**, validi in tempo reale e a turni. Ora sono 20:
+
+  | Trofeo | Condizione |
+  |---|---|
+  | Monster Hunter | 2.500 mostri sconfitti (contatore `kills`) |
+  | Boss Hunter | 100 boss (contatore `bosses`) |
+  | Sharp Eye | 1.000 colpi critici (contatore `crits`) |
+  | Good Customer | 1.000 acquisti dal mercante (contatore `purchases`) |
+  | Stuff of Legends | 100 oggetti leggendari trovati o comprati (contatore `legendaries`) |
+  | Not Fooled | 25 mimic sconfitti (contatore `mimics`) |
+  | Into the Depths | arrivare al piano del Custode senza mai cadere |
+  | Veteran | eroe a livello 40 |
+  | Dragon Forged | arma del drago al terzo grado |
+  | Brothers in Arms | battere il Custode in un mondo co-op insieme a un altro eroe |
+
+  Le soglie sono state alzate dopo la prima versione (che chiedeva 500 mostri, 25 boss, un mimic, un leggendario…), troppo facile. I contatori sommano tutti gli eroi dell'account. `LiveFeats` ha i campi nuovi; `Room` li riempie dagli eventi realtime e dagli acquisti, `GamesController.FeatsOf` da quelli a turni.
+
+### Biomi poveri arricchiti e simulazione dei livelli
+
+- **Oggetti nuovi** (`props.glb` passa a 35 modelli). I colori sono adattati al bioma con `tint`, che clona il materiale e ne moltiplica il colore:
+
+  | Bioma | Oggetti |
+  |---|---|
+  | Deserto | guglie di roccia color sabbia, alberi secchi, gabbie toraciche, pietre |
+  | Picchi gelati | pini, alberi spogli innevati, pietre e guglie chiare |
+  | Vulcano | guglie e massi scuri, alberi carbonizzati, ossa annerite |
+  | Grotta fungina | tronchi, rocce e cespugli violacei |
+  | Tempio del cielo | colonne bianche, pietre e massi chiari |
+
+  Gli oggetti vicino ai muri ora compaiono nel 45% delle caselle adatte (prima 30%), in tutti i biomi.
+- **Simulazione dei livelli:** un mondo dopo l'altro, con tutti i mostri generati da `VaultFloors` e l'esperienza calcolata da `Progression` (boss sempre uccisi, altri mostri al 100% o al 70%):
+  - nel primo mondo l'eroe sale di circa un livello per piano e finisce tra il 21 e il 24;
+  - dal secondo mondo i mostri ripartono dal livello 1, e oltre i 4 livelli di distanza l'esperienza scende al 10%: si guadagna 1 livello ogni 1,5–2 mondi;
+  - il livello 40 arriva dopo 23–36 mondi completi (Hard e Hardcore 23–30, Normal 29–36);
+  - circa 520–730 mostri e 20 boss per mondo: Monster Hunter in 4–5 mondi, Boss Hunter in 5.

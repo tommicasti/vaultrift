@@ -155,7 +155,7 @@ public sealed class GamesController(TurnRegistry turns, VaultService vault, Trop
     public ActionResult<TurnResponse> LearnSpell(Guid id, LearnRequest request) =>
         Play(id, game => game.LearnSpell(request.EntryId, request.Key));
 
-    public static LiveFeats FeatsOf(TurnSession session, IReadOnlyList<GameEvent> events, IReadOnlyCollection<int> bosses)
+    public static LiveFeats FeatsOf(TurnSession session, IReadOnlyList<GameEvent> events, IReadOnlyCollection<int> bosses, IReadOnlyCollection<int>? mimics = null)
     {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(events);
@@ -170,13 +170,37 @@ public sealed class GamesController(TurnRegistry turns, VaultService vault, Trop
             {
                 case EnemyDefeated defeated:
                     feats.Slew = true;
+                    feats.Kills++;
                     if (bosses.Contains(defeated.EnemyId))
+                    {
                         feats.SlewBoss = true;
+                        feats.Bosses++;
+                    }
+                    if (mimics?.Contains(defeated.EnemyId) == true)
+                        feats.Mimics++;
+                    break;
+                case PlayerAttackedEnemy { Result.IsCritical: true }:
+                    feats.Crits++;
+                    break;
+                case ItemBought bought:
+                    feats.Purchases++;
+                    feats.FoundExotic |= bought.Item.Rarity == Rarity.Exotic;
+                    if (bought.Item.Rarity == Rarity.Legendary)
+                        feats.Legendaries++;
                     break;
                 case ItemPickedUp { Item.Rarity: Rarity.Exotic }:
-                case ItemBought { Item.Rarity: Rarity.Exotic }:
                 case ChestOpened { Item.Rarity: Rarity.Exotic }:
                     feats.FoundExotic = true;
+                    break;
+                case ItemPickedUp { Item.Rarity: Rarity.Legendary }:
+                case ChestOpened { Item.Rarity: Rarity.Legendary }:
+                    feats.Legendaries++;
+                    break;
+                case LeveledUp leveled:
+                    feats.Level = Math.Max(feats.Level, leveled.Level);
+                    break;
+                case RewardGranted granted:
+                    feats.DragonTier = Math.Max(feats.DragonTier, ItemCatalog.DragonTier(granted.Item.Id));
                     break;
                 case CoinsGained gained when gained.Amount > 0:
                     feats.Coins += gained.Amount;
@@ -249,6 +273,7 @@ public sealed class GamesController(TurnRegistry turns, VaultService vault, Trop
             var game = session.Game;
             var wasConquered = game.IsConquered;
             var bosses = game.Enemies.Where(enemy => enemy.Kind.IsBoss).Select(enemy => enemy.Id).ToHashSet();
+            var mimics = game.Enemies.Where(enemy => enemy.Kind.Id == "mimic").Select(enemy => enemy.Id).ToHashSet();
             var floor = game.FloorNumber;
             var now = time.GetUtcNow();
 
@@ -265,7 +290,7 @@ public sealed class GamesController(TurnRegistry turns, VaultService vault, Trop
             important = lost || game.FloorNumber != floor || game.IsConquered != wasConquered ||
                 result.Events.Any(happened => happened is PlayerDefeated or RewardGranted) || now - session.SavedAt >= SaveEvery;
             response = GameMapper.ToResponse(session, result);
-            feats = FeatsOf(session, result.Events, bosses);
+            feats = FeatsOf(session, result.Events, bosses, mimics);
         }
 
         if (lost)
@@ -280,19 +305,9 @@ public sealed class GamesController(TurnRegistry turns, VaultService vault, Trop
 
     private IEnumerable<GameEvent> GrantDragonWeapons(TurnSession session)
     {
-        var granted = new List<GameEvent>();
-
-        foreach (var weapon in DragonReward.For(session.Hero.ClassId, session.World.Difficulty, session.World.Random))
-        {
-            var stashed = !session.Game.Player.Inventory.TryAddBound(weapon);
-
-            if (stashed)
-                vault.Keep(session.AccountId, weapon);
-
-            granted.Add(new RewardGranted(weapon, stashed));
-        }
-
-        return granted;
+        return DragonReward.Grant(session.Game.Player, session.AccountId, session.Hero.ClassId, session.World.Difficulty, vault, session.World.Random)
+            .Select(grant => new RewardGranted(grant.Item, grant.Stashed, grant.Kind))
+            .ToList();
     }
 
     private TurnSession? Owned(Guid id) => User.AccountId() is { } accountId ? turns.Find(accountId, id) : null;

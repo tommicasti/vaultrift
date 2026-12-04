@@ -161,4 +161,54 @@ public class TrophyServiceTests
         Assert.DoesNotContain(TrophyCatalog.CustodeHardcore, earned);
         Assert.Equal(2, _trophies.DragonShardTier(_account.Id));
     }
+
+    [Fact]
+    public void CountingTrophies_AddUpAcrossVisits()
+    {
+        Assert.Empty(Live(new LiveFeats("knight") { Kills = 2_499, Bosses = 99, Crits = 999, Purchases = 999, Legendaries = 99, Mimics = 24 }));
+
+        var earned = Live(new LiveFeats("rogue") { Kills = 1, Bosses = 1, Crits = 1, Purchases = 1, Legendaries = 1, Mimics = 1 });
+
+        Assert.Equal(
+            [TrophyCatalog.MonsterHunter, TrophyCatalog.BossHunter, TrophyCatalog.SharpEye, TrophyCatalog.GoodCustomer, TrophyCatalog.Legendary, TrophyCatalog.NotFooled],
+            earned);
+        Assert.Equal(TrophyCatalog.MonsterHunterGoal, _trophies.StatusOf(_account.Id).Single(status => status.Trophy.Id == TrophyCatalog.MonsterHunter).Progress);
+    }
+
+    [Fact]
+    public void TheDeepestFloor_CountsOnlyWithoutFalling()
+    {
+        var last = Vaultrift.Infrastructure.Levels.VaultFloors.FinalFloor;
+
+        Assert.DoesNotContain(TrophyCatalog.IntoTheDepths, Live(new LiveFeats("knight") { FloorReached = last, Falls = 1 }));
+        Assert.Contains(TrophyCatalog.IntoTheDepths, Live(new LiveFeats("knight") { FloorReached = last, Falls = 0 }));
+    }
+
+    [Fact]
+    public void ADragonWeaponAtItsPeak_IsDragonForged()
+    {
+        Assert.Empty(Live(new LiveFeats("knight") { DragonTier = ItemCatalog.DragonShardTiers - 1 }));
+        Assert.Equal([TrophyCatalog.DragonForged], Live(new LiveFeats("knight") { DragonTier = ItemCatalog.DragonShardTiers }));
+    }
+
+    [Fact]
+    public void AVeteranNeedsTheRightLevel()
+    {
+        Assert.Empty(Live(new LiveFeats("knight") { Level = TrophyCatalog.VeteranLevel - 1 }));
+        Assert.Equal([TrophyCatalog.Veteran], Live(new LiveFeats("knight") { Level = TrophyCatalog.VeteranLevel }));
+    }
+
+    [Fact]
+    public void BrothersInArms_NeedsACoopVictory()
+    {
+        Assert.DoesNotContain(TrophyCatalog.BrothersInArms, Live(new LiveFeats("knight") { Conquered = Difficulty.Normal }));
+        Assert.Contains(TrophyCatalog.BrothersInArms, Live(new LiveFeats("mage") { Conquered = Difficulty.Normal, ConqueredTogether = true }));
+    }
+
+    [Fact]
+    public void ThereAreTwentyTrophies_EachWithItsOwnId()
+    {
+        Assert.Equal(20, TrophyCatalog.All.Count);
+        Assert.Equal(TrophyCatalog.All.Count, TrophyCatalog.All.Select(trophy => trophy.Id).Distinct().Count());
+    }
 }

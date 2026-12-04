@@ -2,7 +2,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef } from 'react'
 import { BoxGeometry, CylinderGeometry, Group, Mesh, MeshStandardMaterial, Object3D } from 'three'
 import type { Cue } from './Actor'
-import { buildBow, buildSpear } from './creatures'
+import { buildBow } from './creatures'
 import { useKitObjects } from './kit'
 import { modelUrls } from './models'
 
@@ -37,7 +37,7 @@ const motions: Record<string, Motion> = {
 
 const durations: Record<Motion, number> = { swing: 340, thrust: 280, shoot: 420, cast: 420, block: 300, hurt: 260 }
 
-const built: Record<string, () => Object3D> = { bow: buildBow, spear: buildSpear }
+const built: Record<string, () => Object3D> = { bow: buildBow }
 
 const rightRest = { x: 0.34, y: -0.36, z: -0.74 }
 const leftRest = { x: -0.36, y: -0.38, z: -0.76 }

@@ -133,6 +133,7 @@ public sealed record LiveEventView(
     int? ChestId = null,
     IReadOnlyList<int[]>? Tiles = null,
     string? Tile = null,
-    int? Phase = null);
+    int? Phase = null,
+    string? Reason = null);
 
 public sealed record LiveActionResponse(IReadOnlyList<EventResponse> Events, LiveHeroState Hero);

@@ -27,7 +27,7 @@ export function heroGear(equipment: readonly Pick<EquippedItem, 'slot' | 'item'>
     mainHand,
     offHand,
     mainHandModel: weaponModel(mainHand),
-    offHandModel: mainHand?.isTwin ? (mainHand.category === 'Dagger' ? 'dagger' : 'axe') : mainHand?.twoHanded ? undefined : offHandModel(offHand),
+    offHandModel: mainHand?.isTwin ? weaponModel(mainHand) : mainHand?.twoHanded ? undefined : offHandModel(offHand),
     outfit: {
       head: worn('Head') !== undefined,
       cloak: cloak ? (cloak.element ? elementCloth[cloak.element] : '') : null,

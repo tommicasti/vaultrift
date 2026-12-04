@@ -267,6 +267,25 @@ public sealed class VaultService : IVaultSaver
         }
     }
 
+    public bool Reforge(Guid accountId, string itemId, ItemInstance replacement)
+    {
+        ArgumentNullException.ThrowIfNull(replacement);
+
+        lock (DepositGate(accountId))
+        {
+            var deposit = ReadDeposit(accountId);
+            var index = deposit.Items.ToList().FindIndex(stored => stored.Item.Id == itemId);
+
+            if (index < 0)
+                return false;
+
+            var items = deposit.Items.ToList();
+            items[index] = items[index] with { Item = new ItemSnapshot(replacement.Id, replacement.Element) };
+            WriteDeposit(accountId, deposit with { Items = items }, _time.GetUtcNow());
+            return true;
+        }
+    }
+
     private object DepositGate(Guid accountId) => _depositGates.GetOrAdd(accountId, _ => new object());
 
     private DepositSave ReadDeposit(Guid accountId)
