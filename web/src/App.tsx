@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react'
 import { claimCodes, getAccount, logout, type AccountInfo } from './api/accountApi'
 import type { Difficulty } from './api/types'
-import { createHero, createWorld, deleteHero, deleteWorld, getVault, VaultError, type VaultHero, type VaultInfo, type VaultWorld } from './api/vaultApi'
+import { createHero, createWorld, deleteHero, deleteWorld, getVault, VaultError, type VaultHero, type VaultInfo, type VaultWorld, type WorldPace } from './api/vaultApi'
 import { HomeScreen } from './components/HomeScreen'
 import { clearLocalHeroes, localSaveCodes } from './game/savedHeroes'
 import { LiveGame, type LiveMode } from './realtime/LiveGame'
+import { TurnGame } from './turns/TurnGame'
 import './App.css'
 
 const unreachable = 'Could not reach the vault. Try again in a moment.'
@@ -14,6 +15,7 @@ function App() {
   const [account, setAccount] = useState<AccountInfo | null | undefined>(undefined)
   const [vault, setVault] = useState<VaultInfo>(emptyVault)
   const [live, setLive] = useState<{ mode: LiveMode; heroId: string } | null>(null)
+  const [turns, setTurns] = useState<{ worldId: string; heroId: string } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -41,7 +43,7 @@ function App() {
     [adoptAccount],
   )
 
-  const atHome = live === null
+  const atHome = live === null && turns === null
 
   useEffect(() => {
     if (!atHome) return
@@ -108,12 +110,23 @@ function App() {
     if (next) setVault(next)
   }
 
-  async function newWorld(hero: VaultHero, difficulty: Difficulty, shared: boolean) {
-    const world = await guarded(() => createWorld(difficulty, hero.classId))
-    if (world) setLive({ mode: { kind: 'create', worldId: world.id, shared }, heroId: hero.id })
+  function enter(hero: VaultHero, world: VaultWorld, shared: boolean) {
+    if (world.pace === 'Turns') setTurns({ worldId: world.id, heroId: hero.id })
+    else setLive({ mode: { kind: 'create', worldId: world.id, shared }, heroId: hero.id })
   }
 
+  async function newWorld(hero: VaultHero, difficulty: Difficulty, shared: boolean, pace: WorldPace) {
+    const world = await guarded(() => createWorld(difficulty, hero.classId, shared ? 'Realtime' : pace))
+    if (world) enter(hero, world, shared)
+  }
+
+  const leaveTurns = useCallback((message?: string) => {
+    setTurns(null)
+    if (message) setError(message)
+  }, [])
+
   if (live && account) return <LiveGame mode={live.mode} heroId={live.heroId} onExit={() => setLive(null)} />
+  if (turns && account) return <TurnGame worldId={turns.worldId} heroId={turns.heroId} onExit={leaveTurns} />
 
   return (
     <HomeScreen
@@ -128,8 +141,8 @@ function App() {
       onSignOut={handleSignOut}
       onNewHero={newHero}
       onForgetHero={hero => void forgetHero(hero)}
-      onPlay={(hero, world, shared) => setLive({ mode: { kind: 'create', worldId: world.id, shared }, heroId: hero.id })}
-      onNewWorld={(hero, difficulty, shared) => void newWorld(hero, difficulty, shared)}
+      onPlay={enter}
+      onNewWorld={(hero, difficulty, shared, pace) => void newWorld(hero, difficulty, shared, pace)}
       onForgetWorld={world => void forgetWorld(world)}
       onJoin={(hero, code) => setLive({ mode: { kind: 'join', code }, heroId: hero.id })}
     />

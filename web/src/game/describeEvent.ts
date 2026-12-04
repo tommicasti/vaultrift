@@ -157,6 +157,8 @@ export function describeEvent(event: GameEvent, enemyNames: ReadonlyMap<number, 
         : `You hit ${enemyLower}${withElement} for ${event.damage} damage.${critical}${note}`
     case 'PlayerAttackedNothing':
       return 'Your attack hits nothing.'
+    case 'PlayerStruckTwice':
+      return 'Quick hands: you strike again!'
     case 'EnemyDefeated':
       return `${enemy} is defeated.`
     case 'EnemyAttackedPlayer':
@@ -340,6 +342,10 @@ export function describeEvent(event: GameEvent, enemyNames: ReadonlyMap<number, 
       return event.reason === 'NotEnoughCoins' ? 'You do not have enough coins to wake the totem.' : 'Stand next to the totem to wake it.'
     case 'HeroLost':
       return 'Your journey ends here.'
+    case 'RewardGranted':
+      return (event.amount ?? 0) > 0
+        ? `The Custode leaves you ${event.item?.name ?? 'a reward'}: your backpack is full, so it waits in the deposit.`
+        : `The Custode leaves you ${event.item?.name ?? 'a reward'}.`
     case 'VaultConquered':
       return 'The Custode falls. The rift closes, and the vault is yours!'
   }

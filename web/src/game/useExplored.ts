@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { GameState } from '../api/types'
-import { layoutKey, remember, visibleTiles } from '../scene3d/vision'
+import { layoutKey, remember, revealedTiles } from '../scene3d/vision'
 
 export function useExplored(game: GameState | null): ReadonlySet<string> {
   const map = game?.map
@@ -11,6 +11,6 @@ export function useExplored(game: GameState | null): ReadonlySet<string> {
 
   return useMemo(() => {
     if (!map || id === undefined || floor === undefined || x === undefined || y === undefined) return new Set<string>()
-    return remember(layoutKey(id, floor, map), map, visibleTiles(map, x, y))
+    return remember(layoutKey(id, floor, map), map, revealedTiles(map, x, y))
   }, [map, id, floor, x, y])
 }

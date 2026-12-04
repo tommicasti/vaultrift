@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Vaultrift.Api.Contracts;
 using Vaultrift.Api.Hosting;
+using Vaultrift.Api.Turns;
 using Vaultrift.Engine.Gameplay;
 using Vaultrift.Engine.Items;
 using Vaultrift.Engine.Realtime;
@@ -11,7 +12,7 @@ using Vaultrift.Infrastructure.Vault;
 namespace Vaultrift.Api.Realtime;
 
 [Authorize]
-public sealed class RoomHub(RoomRegistry rooms, VaultService vault, TimeProvider time) : Hub
+public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService vault, TimeProvider time) : Hub
 {
     public const string HostLeftMessage = "The host left: the world closed.";
     public const int Protocol = 3;
@@ -19,8 +20,12 @@ public sealed class RoomHub(RoomRegistry rooms, VaultService vault, TimeProvider
     public async Task<LiveWelcome> Create(Guid heroId, Guid worldId, bool shared)
     {
         var accountId = AccountId();
+        turns.Release(heroId);
         var hero = vault.FindHero(accountId, heroId) ?? throw new HubException("That hero no longer exists.");
         var world = vault.FindWorld(accountId, worldId) ?? throw new HubException("That world no longer exists.");
+
+        if (world.Pace == WorldPace.Turns)
+            throw new HubException("That world is played in turns.");
 
         switch (LiveArena.Refusal(world, shared))
         {
@@ -49,6 +54,7 @@ public sealed class RoomHub(RoomRegistry rooms, VaultService vault, TimeProvider
     public async Task<LiveWelcome> Join(string code, Guid heroId)
     {
         var room = rooms.Find(code) is { IsShared: true } found ? found : throw new HubException("No open world has that code.");
+        turns.Release(heroId);
         var hero = vault.FindHero(AccountId(), heroId) ?? throw new HubException("That hero no longer exists.");
 
         await NotifyClosed(rooms.Leave(Context.ConnectionId));

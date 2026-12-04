@@ -263,10 +263,11 @@ export interface BiomeLook {
   ambient: string
   light: string
   torches?: number
+  dim?: number
 }
 
 const biomeLooks: Record<string, BiomeLook> = {
-  crypt: { floor: '#b8b0a8', wall: '#a8a0a0', fog: '#0c0a10', ambient: '#5a5068', light: '#ffc890', torches: 0.32 },
+  crypt: { floor: '#b8b0a8', wall: '#a8a0a0', fog: '#060508', ambient: '#3a3048', light: '#ffd2a0', torches: 0.45, dim: 0.28 },
   forest: { floor: '#9ab07a', wall: '#8a9a70', fog: '#0a140c', ambient: '#4a6a4a', light: '#ffe0a0' },
   desert: { floor: '#e8c890', wall: '#d8b47a', fog: '#2a1e10', ambient: '#8a6a4a', light: '#fff0c0' },
   snow: { floor: '#e8f0ff', wall: '#c8d8f0', fog: '#1a2230', ambient: '#6a7a9a', light: '#e0f0ff' },

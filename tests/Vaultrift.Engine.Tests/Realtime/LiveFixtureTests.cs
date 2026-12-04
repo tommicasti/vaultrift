@@ -207,7 +207,7 @@ public sealed class LiveFixtureTests
         Assert.Equal(120, Assert.Single(first.OfType<LiveTotemPrimed>()).Price);
         Assert.Equal(300, hero.Player.Coins);
 
-        var second = Run(floor, 1, 0, 0, 1, attack: true);
+        var second = Run(floor, 1, 0, 0, 0.6, attack: true);
 
         var awakened = Assert.Single(second.OfType<LiveTotemAwakened>());
         Assert.Equal(180, hero.Player.Coins);

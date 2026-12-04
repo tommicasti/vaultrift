@@ -25,6 +25,7 @@ const categorySprites: Record<ItemCategory, SpriteRef> = {
   Feet: { sheet: sheets.items, index: 2 },
   Ring: { sheet: sheets.items, index: 3 },
   Cloak: { sheet: sheets.items, index: 30 },
+  Necklace: { sheet: sheets.items, index: 119 },
   ClassMod: { sheet: sheets.items, index: 43 },
   Potion: { sheet: sheets.dungeon, index: 115 },
   Staff: { sheet: sheets.items, index: 66 },
@@ -177,6 +178,7 @@ export const slotLabels: Record<EquipmentSlot, string> = {
   Ring2: 'Ring',
   Cloak: 'Cloak',
   ClassMod: 'Class mod',
+  Neck: 'Necklace',
 }
 
 const statLabels: Record<StatType, string> = {
@@ -186,9 +188,10 @@ const statLabels: Record<StatType, string> = {
   Critical: 'critical',
   Block: 'block',
   Mana: 'mana',
+  AttackSpeed: 'attack speed',
 }
 
-const percentStats: StatType[] = ['Evasion', 'Critical', 'Block']
+const percentStats: StatType[] = ['Evasion', 'Critical', 'Block', 'AttackSpeed']
 
 export function describeModifier(modifier: StatModifierInfo): string {
   const suffix = percentStats.includes(modifier.stat) ? '%' : ''
@@ -283,6 +286,7 @@ const itemKinds: Record<Exclude<ItemCategory, 'ClassMod'>, ItemKind> = {
   Feet: { name: 'Boots', hint: 'Goes in the feet slot' },
   Ring: { name: 'Ring', hint: 'You can wear two rings at once' },
   Cloak: { name: 'Cloak', hint: 'Goes in the cloak slot' },
+  Necklace: { name: 'Necklace', hint: 'Goes in the neck slot · faster swings in real time, a chance to strike twice in turns' },
   Potion: { name: 'Potion', hint: 'Used up when you drink it' },
   Rune: { name: 'Rune', hint: 'Used up when you apply it' },
 }

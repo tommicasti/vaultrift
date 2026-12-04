@@ -11,9 +11,9 @@ namespace Vaultrift.Api.Mapping;
 
 public static class GameMapper
 {
-    public static GameStateResponse ToResponse(GameSession session) => ToResponse(session.Id, session.Code, session.Game, session.BiomeOf);
+    public static GameStateResponse ToResponse(TurnSession session) => ToResponse(session.Id, string.Empty, session.Game, session.BiomeOf);
 
-    public static TurnResponse ToResponse(GameSession session, TurnResult result, IReadOnlyList<TrophyDefinition>? trophies = null) =>
+    public static TurnResponse ToResponse(TurnSession session, TurnResult result, IReadOnlyList<TrophyDefinition>? trophies = null) =>
         new(
             result.TurnPassed,
             result.Events.Select(ToResponse).ToList(),
@@ -104,7 +104,8 @@ public static class GameMapper
                 .ToList(),
             player.Resistance,
             player.PoisonTurns,
-            player.OffHandWeapon is null ? 0 : player.OffHandStats.Attack);
+            player.OffHandWeapon is null ? 0 : player.OffHandStats.Attack,
+            player.AttackSpeed);
     }
 
     private static MerchantResponse? ToMerchantResponse(Game game)
@@ -236,6 +237,7 @@ public static class GameMapper
         EnemyShocked e => Attack("EnemyShocked", e.EnemyId, e.Result),
         EnemyKnockedBack e => new("EnemyKnockedBack", EnemyId: e.EnemyId, X: e.To.X, Y: e.To.Y, Element: Element.Wind),
         ArrowFlew e => new("ArrowFlew", Tiles: ToPositions(e.Path), Powered: e.Powered),
+        PlayerStruckTwice => new("PlayerStruckTwice"),
         PlayerSwept e => new("PlayerSwept", Tiles: ToPositions(e.Tiles)),
         PlayerThrust e => new("PlayerThrust", Tiles: ToPositions(e.Tiles)),
         StairsSealed => new("StairsSealed"),
@@ -268,6 +270,7 @@ public static class GameMapper
         WaystoneTouched e => new("WaystoneTouched", Amount: e.Destinations),
         GraveAwaits e => new("GraveAwaits", X: e.At.X, Y: e.At.Y, Amount: e.Count),
         HeroLost => new("HeroLost"),
+        RewardGranted e => new("RewardGranted", Item: ToItemResponse(e.Item), Amount: e.Stashed ? 1 : 0),
         Traveled e => new("Traveled", X: e.Start.X, Y: e.Start.Y, Floor: e.Floor),
         TravelRejected e => new("TravelRejected", Reason: e.Reason.ToString()),
         TotemAwakened e => new("TotemAwakened", EnemyId: e.EnemyId, Price: e.Price),

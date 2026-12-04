@@ -112,9 +112,22 @@ public sealed partial class Player : Creature
 
     public Element? Resistance => EquippedIn(EquipmentSlot.Cloak)?.Element;
 
+    public const int MaxAttackSpeed = 35;
+
     public override Stats CombatStats => StatsFor(EquipmentSlot.MainHand);
 
     public Stats OffHandStats => StatsFor(EquipmentSlot.OffHand);
+
+    public int AttackSpeed =>
+        Math.Clamp(
+            _equipment.Values
+                .Select(entry => entry.Item.Definition)
+                .OfType<EquipmentDefinition>()
+                .SelectMany(item => item.Modifiers)
+                .Where(modifier => modifier.Stat == StatType.AttackSpeed)
+                .Sum(modifier => modifier.Amount),
+            0,
+            MaxAttackSpeed);
 
     public int EffectAmount(EffectKind kind) =>
         _equipment.Values
@@ -596,6 +609,7 @@ public sealed partial class Player : Creature
             EquipmentKind.Ring => FreeRingSlot(),
             EquipmentKind.Cloak => EquipmentSlot.Cloak,
             EquipmentKind.ClassMod => EquipmentSlot.ClassMod,
+            EquipmentKind.Necklace => EquipmentSlot.Neck,
             _ => throw new ArgumentOutOfRangeException(nameof(equipment), gear.Kind, "Unknown equipment kind.")
         },
         _ => throw new ArgumentOutOfRangeException(nameof(equipment), equipment.GetType().Name, "Unknown equipment.")

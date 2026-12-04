@@ -75,6 +75,25 @@ public sealed partial class Game
         return new Game(Player.Restore(snapshot.Player, content), floors, random, loot, snapshot, content);
     }
 
+    public static Game Resume(
+        GameSnapshot snapshot,
+        Player player,
+        IGameContent content,
+        IFloorProvider floors,
+        IRandom random,
+        ILootTable? loot = null)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        ArgumentNullException.ThrowIfNull(player);
+        ArgumentNullException.ThrowIfNull(content);
+        ArgumentNullException.ThrowIfNull(floors);
+        ArgumentNullException.ThrowIfNull(random);
+
+        player.Position = snapshot.Player.Position;
+        player.Facing = snapshot.Player.Facing;
+        return new Game(player, floors, random, loot, snapshot, content);
+    }
+
     public GameSnapshot Capture() => new(
         FloorNumber,
         Deaths,

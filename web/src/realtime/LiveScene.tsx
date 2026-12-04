@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import { DirectionalLight, Group, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Vector3 } from 'three'
 import type { EquippedItem, ItemInfo, MerchantState, TotemState, WaystoneState } from '../api/types'
-import { Actor, type Cue, type Tracked } from '../scene3d/Actor'
+import { Actor, type Cue, type Impact, type Tracked } from '../scene3d/Actor'
 import { Decor } from '../scene3d/Decor'
 import { DungeonMap } from '../scene3d/DungeonMap'
 import { FirstPersonHands } from '../scene3d/FirstPersonHands'
@@ -22,6 +22,8 @@ import { ElementIcon } from '../components/ElementIcon'
 import { Sprite } from '../components/Sprite'
 import { crownSprite, rarityStars, sheets, starSprites } from '../game/sprites'
 import { Shroud } from '../scene3d/Shroud'
+import { StatusAura, type Aura } from '../scene3d/StatusAura'
+import { sampleShake } from '../game/shake'
 import type { Vision } from './topDownLayout'
 import type { MoveInput } from './input'
 import { CompassTracker, PartyMarkers } from './PartyCompass'
@@ -118,6 +120,9 @@ interface LiveSceneProps {
   monsterBuffer: FrameBuffer<LiveMonster>
   heroCues: Map<number, Cue>
   monsterCues: Map<number, LiveCue>
+  heroImpacts: Map<number, Impact>
+  heroAuras: Map<number, Aura>
+  monsterImpacts: Map<number, Impact>
   popups: Popup[]
 }
 
@@ -290,6 +295,9 @@ function LiveWorld({
   prediction,
   heroCues,
   monsterCues,
+  heroImpacts,
+  heroAuras,
+  monsterImpacts,
   popups,
   zoom,
   markers,
@@ -327,7 +335,7 @@ function LiveWorld({
   return (
     <>
       <fog attach="fog" args={firstPerson ? [voidColor, 20, 56] : [voidColor, 34 * reach, 90 * reach]} />
-      <hemisphereLight args={[look.ambient, '#000000', 1]} />
+      <hemisphereLight args={[look.ambient, '#000000', look.dim ?? 1]} />
       <CompassTracker
         markers={markers}
         me={follow}
@@ -343,7 +351,7 @@ function LiveWorld({
             })),
         ]}
       />
-      <FollowCamera follow={follow} light={look.light} zoom={zoom} firstPerson={firstPerson} alive={!(me?.dead ?? false)} look={viewLook} />
+      <FollowCamera follow={follow} light={look.light} dim={look.dim ?? 1} zoom={zoom} firstPerson={firstPerson} alive={!(me?.dead ?? false)} look={viewLook} />
       {firstPerson && (
         <FirstPersonHands
           mainHand={gear.mainHandModel}
@@ -367,7 +375,7 @@ function LiveWorld({
       )}
       <Decor map={map} biome={welcome.biome} blocked={noBlocks} />
       <GridLines columns={columns} rows={map.length} lit={lit} />
-      <Shroud map={map} explored={vision.explored} color={voidColor} focusY={firstPerson ? Infinity : focusY} />
+      <Shroud map={map} explored={vision.explored} glimpse={vision.sight} color={voidColor} focusY={firstPerson ? Infinity : focusY} />
       <Weather biome={welcome.biome} x={Math.round(me?.x ?? 0)} y={Math.round(me?.y ?? 0)} lit={lit} />
       {merchant && (
         <Suspense fallback={null}>
@@ -422,6 +430,8 @@ function LiveWorld({
             mainHand={(hero.id === welcome.heroId ? equipment : party.get(hero.id))?.find(equipped => equipped.slot === 'MainHand')?.item}
             gear={hero.id === welcome.heroId ? gear : heroGear(party.get(hero.id) ?? [])}
             cue={heroCues.get(hero.id)}
+            impact={heroImpacts.get(hero.id)}
+            aura={heroAuras.get(hero.id)}
             track={
               hero.id === welcome.heroId
                 ? follow
@@ -439,6 +449,7 @@ function LiveWorld({
           <MonsterActor
             monster={monster}
             cue={monsterCues.get(monster.id)}
+            impact={monsterImpacts.get(monster.id)}
             strikeReach={welcome.monsterStrikeReach}
             dying={false}
             met={metBosses.has(monster.id)}
@@ -457,6 +468,7 @@ function LiveWorld({
           <MonsterActor
             monster={corpse.monster}
             cue={monsterCues.get(corpse.monster.id)}
+            impact={monsterImpacts.get(corpse.monster.id)}
             strikeReach={welcome.monsterStrikeReach}
             dying
             met={false}
@@ -503,10 +515,12 @@ interface HeroActorProps {
   mainHand: ItemInfo | undefined
   gear: HeroGear
   cue: Cue | undefined
+  impact?: Impact
+  aura?: Aura
   track: () => Tracked
 }
 
-function HeroActor({ hero, label, mainHand, gear, cue, track }: HeroActorProps) {
+function HeroActor({ hero, label, mainHand, gear, cue, impact, aura, track }: HeroActorProps) {
   return (
     <Actor
       url={heroUrl(hero.classId)}
@@ -517,6 +531,7 @@ function HeroActor({ hero, label, mainHand, gear, cue, track }: HeroActorProps) 
       walk="Running_A"
       walkPace={heroRunPace}
       cue={cue}
+      impact={impact}
       scale={heroScale}
       alive={!hero.dead}
       mainHand={gear.mainHandModel}
@@ -529,6 +544,7 @@ function HeroActor({ hero, label, mainHand, gear, cue, track }: HeroActorProps) 
         <ringGeometry args={[1.05, 1.35, 40]} />
         <meshBasicMaterial color={label ? '#7ec8ff' : '#ffd36a'} transparent opacity={0.55} />
       </mesh>
+      <StatusAura aura={aura} />
       {(hero.bulwark || hero.fury) && (
         <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
           <ringGeometry args={[1.45, 1.75, 40]} />
@@ -547,13 +563,14 @@ function HeroActor({ hero, label, mainHand, gear, cue, track }: HeroActorProps) 
 interface MonsterActorProps {
   monster: LiveMonster
   cue: LiveCue | undefined
+  impact?: Impact
   strikeReach: number
   dying: boolean
   met: boolean
   track: () => Tracked
 }
 
-function MonsterActor({ monster, cue, strikeReach, dying, met, track }: MonsterActorProps) {
+function MonsterActor({ monster, cue, impact, strikeReach, dying, met, track }: MonsterActorProps) {
   const look = useMemo(() => monsterLook(monster.kind), [monster.kind])
   const modelCue = useMemo(() => {
     if (!cue) return undefined
@@ -581,6 +598,7 @@ function MonsterActor({ monster, cue, strikeReach, dying, met, track }: MonsterA
       idle={look.clips[monster.awake ? 'Idle' : 'Sleep']}
       walk={look.clips.Walk}
       cue={modelCue}
+      impact={impact}
       tint={look.tint}
       scale={look.scale}
       mainHand={look.weapon}
@@ -819,13 +837,14 @@ function WindupRing({ start, ms, radius }: { start: number; ms: number; radius: 
 interface FollowCameraProps {
   follow: () => Tracked
   light: string
+  dim: number
   zoom: number
   firstPerson: boolean
   alive: boolean
   look: { current: Look }
 }
 
-function FollowCamera({ follow, light, zoom, firstPerson, alive, look }: FollowCameraProps) {
+function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look }: FollowCameraProps) {
   const { camera, size } = useThree()
   const sun = useRef<DirectionalLight>(null)
   const glow = useRef<Group>(null)
@@ -860,6 +879,11 @@ function FollowCamera({ follow, light, zoom, firstPerson, alive, look }: FollowC
       camera.lookAt(focus.current.clone().add(lookAhead))
     }
 
+    const shake = sampleShake(performance.now())
+    const sway = firstPerson ? 0.25 : 1
+    camera.position.add(new Vector3(shake.x * sway, shake.y * sway, shake.z * sway))
+    camera.rotateZ(shake.roll)
+
     if (sun.current) {
       sun.current.position.copy(focus.current).add(new Vector3(-8, 22, 10))
       sun.current.target.position.copy(focus.current)
@@ -873,7 +897,7 @@ function FollowCamera({ follow, light, zoom, firstPerson, alive, look }: FollowC
     <>
       <directionalLight
         ref={sun}
-        intensity={0.7}
+        intensity={0.7 * dim}
         color={light}
         castShadow={!lowPower}
         shadow-mapSize={[1024, 1024]}
@@ -884,7 +908,7 @@ function FollowCamera({ follow, light, zoom, firstPerson, alive, look }: FollowC
         shadow-bias={-0.0008}
       />
       <group ref={glow}>
-        <pointLight position={[0, 5, 1]} color={light} intensity={70} distance={34} decay={1.4} />
+        <pointLight position={[0, 5, 1]} color={light} intensity={70 * (0.3 + 0.7 * dim)} distance={34 * (0.4 + 0.6 * dim)} decay={1.4} />
       </group>
     </>
   )

@@ -101,7 +101,7 @@ public sealed partial class LiveFloor
         if (hero.Input.Aim.IsZero && AutoAim(hero, profile) is { } assisted)
             hero.Facing = (assisted.Position - hero.Position).Normalized();
 
-        hero.AttackReadyAt = Time + profile.CooldownFor(hero.Speed);
+        hero.AttackReadyAt = Time + profile.CooldownFor(hero.Speed, player.AttackSpeed);
         events.Add(new HeroSwung(hero.Id));
 
         if (Totem is not null && AutoAim(hero, profile) is null && StrikeTotem(hero, events))

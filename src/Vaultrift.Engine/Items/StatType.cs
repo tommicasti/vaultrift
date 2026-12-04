@@ -7,5 +7,6 @@ public enum StatType
     Evasion,
     Critical,
     Block,
-    Mana
+    Mana,
+    AttackSpeed
 }

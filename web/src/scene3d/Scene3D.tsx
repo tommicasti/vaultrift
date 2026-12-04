@@ -8,7 +8,7 @@ import { Compass } from '../components/Compass'
 import { ElementIcon } from '../components/ElementIcon'
 import { Sprite } from '../components/Sprite'
 import { crownSprite, graveSprite, rarityStars, sheets, starSprites } from '../game/sprites'
-import { Actor, type Cue } from './Actor'
+import { Actor, type Cue, type Impact } from './Actor'
 import { heroGear } from './heroLook'
 import { Decor } from './Decor'
 import { GridLines, TargetMarks } from './Grid'
@@ -32,10 +32,12 @@ import {
   weaponModel,
 } from './models'
 import { Shroud } from './Shroud'
+import { StatusAura, type Aura as HeroAura } from './StatusAura'
 import { facingAngles, steeredFacing, turned, wrapAngle } from './firstPerson'
-import { cuesForTurn, type Popup, type Turn } from './turnCues'
-import { layoutKey, remember, visibleTiles, type Visibility } from './vision'
+import { cuesForTurn, type Popup, type Turn, type TurnImpact } from './turnCues'
+import { layoutKey, remember, revealedTiles, visibleTiles, type Visibility } from './vision'
 import { detectLowPower, loadZoom, saveZoom } from './viewMode'
+import { sampleShake } from '../game/shake'
 import './scene3d.css'
 
 interface Scene3DProps {
@@ -54,7 +56,8 @@ interface Scene3DProps {
 
 const heroScale = 1.3
 const voidColor = '#000000'
-const corpseMs = 760
+const corpseMs = 900
+const scorchAuraMs = 1700
 
 interface Aura {
   burst: Burst3D
@@ -427,6 +430,22 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
     () => cuesForTurn(turn, game.enemies, player, mainHand, offHand),
     [turn, game.enemies, player, mainHand, offHand],
   )
+  const impacts = useMemo(() => {
+    const start = turn?.startedAt ?? 0
+    const timed = (impact: TurnImpact | undefined, id: number): Impact | undefined => (impact ? { ...impact, id, at: start + impact.delayMs } : undefined)
+    const base = (turn?.id ?? 0) * 1000
+    return {
+      hero: timed(cues.heroImpact, base),
+      enemies: new Map([...cues.enemyImpacts].map(([enemyId, impact]) => [enemyId, timed(impact, base + enemyId)!])),
+    }
+  }, [cues, turn])
+  const poisoned = player.poisonTurns > 0
+  const heroAura = useMemo<HeroAura | undefined>(() => {
+    const start = turn?.startedAt ?? 0
+    if (turn?.events.some(event => event.type === 'PlayerScorched')) return { kind: 'fire', until: start + scorchAuraMs }
+    if (poisoned) return { kind: 'poison', until: Number.POSITIVE_INFINITY }
+    return undefined
+  }, [turn, poisoned])
   const [corpses, setCorpses] = useState<Corpse[]>([])
   const [auras, setAuras] = useState<Aura[]>([])
 
@@ -493,7 +512,8 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
     [game.stairs, game.merchant, game.waystone, game.totem, game.grave, game.chests, game.floorItems],
   )
   const visible = useMemo(() => visibleTiles(game.map, player.x, player.y), [game.map, player.x, player.y])
-  const explored = useMemo(() => remember(layoutKey(game.id, game.floor, game.map), game.map, visible), [game.id, game.floor, game.map, visible])
+  const revealed = useMemo(() => revealedTiles(game.map, player.x, player.y), [game.map, player.x, player.y])
+  const explored = useMemo(() => remember(layoutKey(game.id, game.floor, game.map), game.map, revealed), [game.id, game.floor, game.map, revealed])
   const columns = useMemo(() => Math.max(...game.map.map(row => row.length)), [game.map])
   const lit = useMemo(() => {
     const rows = game.map.length
@@ -506,8 +526,8 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
 
   return (
     <>
-      <hemisphereLight args={[look.ambient, '#000000', 1]} />
-      <CameraRig x={player.x} y={player.y} zoom={zoom} light={look.light} facing={player.facing} firstPerson={firstPerson} alive={player.health > 0} look={lookOffset} />
+      <hemisphereLight args={[look.ambient, '#000000', look.dim ?? 1]} />
+      <CameraRig x={player.x} y={player.y} zoom={zoom} light={look.light} dim={look.dim ?? 1} facing={player.facing} firstPerson={firstPerson} alive={player.health > 0} look={lookOffset} />
       {firstPerson && (
         <FirstPersonHands
           mainHand={gear.mainHandModel}
@@ -524,7 +544,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
       <GridLines columns={columns} rows={game.map.length} lit={lit} />
       <TargetMarks x={player.x} y={player.y} facing={player.facing} enemies={game.enemies} visible={visible} />
       <Weather biome={game.biome} x={player.x} y={player.y} lit={lit} />
-      <Shroud map={game.map} explored={explored} color={voidColor} focusY={firstPerson ? Infinity : player.y} />
+      <Shroud map={game.map} explored={explored} glimpse={visible} color={voidColor} focusY={firstPerson ? Infinity : player.y} />
       <Actor
         url={heroUrl(player.classId)}
         x={player.x}
@@ -532,6 +552,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
         rotation={facingAngles[player.facing]}
         idle={heroIdleClip(mainHand)}
         cue={cues.hero}
+        impact={impacts.hero}
         scale={heroScale}
         alive={player.health > 0}
         hidden={firstPerson}
@@ -541,6 +562,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
         outfit={gear.outfit}
       >
         <HeroRing />
+        <StatusAura aura={heroAura} />
       </Actor>
       {enemies.map(enemy => (
         <Suspense key={enemy.id} fallback={null}>
@@ -548,6 +570,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
             enemy={enemy}
             game={game}
             cue={cues.enemies.get(enemy.id)}
+            impact={impacts.enemies.get(enemy.id)}
             dying={!game.enemies.some(living => living.id === enemy.id)}
             seen={visible(enemy.x, enemy.y)}
             firstPerson={firstPerson}
@@ -600,6 +623,7 @@ interface CameraRigProps {
   y: number
   zoom: number
   light: string
+  dim: number
   facing: Direction
   firstPerson: boolean
   alive: boolean
@@ -614,7 +638,7 @@ const maxFrameDelta = 1 / 20
 const eyeBack = 1.5
 const fallenEye = 0.7
 
-function CameraRig({ x, y, zoom, light, facing, firstPerson, alive, look }: CameraRigProps) {
+function CameraRig({ x, y, zoom, light, dim, facing, firstPerson, alive, look }: CameraRigProps) {
   const { camera } = useThree()
   const sun = useRef<DirectionalLight>(null)
   const focus = useRef(new Vector3(x * cell, 0, y * cell))
@@ -674,6 +698,11 @@ function CameraRig({ x, y, zoom, light, facing, firstPerson, alive, look }: Came
       camera.lookAt(focus.current.clone().add(lookAhead))
     }
 
+    const shake = sampleShake(performance.now())
+    const sway = firstPerson ? 0.25 : 1
+    camera.position.add(new Vector3(shake.x * sway, shake.y * sway, shake.z * sway))
+    camera.rotateZ(shake.roll)
+
     if (sun.current) {
       sun.current.position.copy(focus.current).add(new Vector3(-8, 22, 10))
       sun.current.target.position.copy(focus.current)
@@ -685,7 +714,7 @@ function CameraRig({ x, y, zoom, light, facing, firstPerson, alive, look }: Came
     <>
       <directionalLight
         ref={sun}
-        intensity={0.7}
+        intensity={0.7 * dim}
         color={light}
         castShadow
         shadow-mapSize={[1024, 1024]}
@@ -695,12 +724,12 @@ function CameraRig({ x, y, zoom, light, facing, firstPerson, alive, look }: Came
         shadow-camera-bottom={-30}
         shadow-bias={-0.0008}
       />
-      <HeroLight x={x} y={y} color={light} />
+      <HeroLight x={x} y={y} color={light} dim={dim} />
     </>
   )
 }
 
-function HeroLight({ x, y, color }: { x: number; y: number; color: string }) {
+function HeroLight({ x, y, color, dim }: { x: number; y: number; color: string; dim: number }) {
   const ref = useRef<Group>(null)
 
   useFrame(({ clock }, delta) => {
@@ -708,12 +737,12 @@ function HeroLight({ x, y, color }: { x: number; y: number; color: string }) {
     if (!group) return
     group.position.lerp(new Vector3(x * cell, 0, y * cell), Math.min(1, delta * 8))
     const light = group.children[0] as unknown as { intensity: number }
-    light.intensity = 70 + Math.sin(clock.elapsedTime * 7) * 6
+    light.intensity = (70 + Math.sin(clock.elapsedTime * 7) * 6) * (0.3 + 0.7 * dim)
   })
 
   return (
     <group ref={ref}>
-      <pointLight position={[0, 5, 1]} color={color} intensity={70} distance={34} decay={1.4} />
+      <pointLight position={[0, 5, 1]} color={color} intensity={70 * (0.3 + 0.7 * dim)} distance={34 * (0.4 + 0.6 * dim)} decay={1.4} />
     </group>
   )
 }
@@ -722,12 +751,13 @@ interface MonsterProps {
   enemy: EnemyState
   game: GameState
   cue: Cue | undefined
+  impact?: Impact
   dying: boolean
   seen: boolean
   firstPerson: boolean
 }
 
-function Monster({ enemy, game, cue, dying, seen, firstPerson }: MonsterProps) {
+function Monster({ enemy, game, cue, impact, dying, seen, firstPerson }: MonsterProps) {
   const look = monsterLook(enemy.kind)
   const scale = look.scale
   const dx = game.player.x - enemy.x
@@ -750,6 +780,7 @@ function Monster({ enemy, game, cue, dying, seen, firstPerson }: MonsterProps) {
       idle={idle}
       walk={look.clips.Walk}
       cue={modelCue}
+      impact={impact}
       tint={look.tint}
       scale={scale}
       mainHand={look.weapon}

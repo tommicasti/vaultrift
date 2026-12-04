@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Vaultrift.Engine.Gameplay;
+using Vaultrift.Engine.Persistence;
 using Vaultrift.Engine.Randomness;
 using Vaultrift.Engine.World;
 using Vaultrift.Infrastructure.Levels;
@@ -47,6 +48,10 @@ public sealed class WorldSession
 
     public DateTimeOffset CreatedAt { get; }
 
+    public WorldPace Pace { get; private init; }
+
+    public GameSnapshot? Turns { get; private set; }
+
     public int TotemUses { get; private set; }
 
     public bool IsConquered { get; private set; }
@@ -62,6 +67,25 @@ public sealed class WorldSession
     public void UseTotem() => TotemUses++;
 
     public void Conquer() => IsConquered = true;
+
+    public void Keep(GameSnapshot turns)
+    {
+        ArgumentNullException.ThrowIfNull(turns);
+
+        if (Pace != WorldPace.Turns)
+            throw new InvalidOperationException("Only a turn-based world keeps a turn snapshot.");
+
+        Turns = turns;
+        Reach(turns.FloorNumber);
+        DeepestFloor = Math.Max(DeepestFloor, turns.DeepestFloor ?? turns.FloorNumber);
+        TotemUses = Math.Max(TotemUses, turns.TotemUses);
+
+        foreach (var cleared in turns.ClearedFloors ?? [])
+            _cleared.Add(cleared);
+
+        if (turns.IsConquered)
+            IsConquered = true;
+    }
 
     public IReadOnlyList<GraveSave> GravesOn(int floor) => _graves.Where(grave => grave.Floor == floor).ToList();
 
@@ -85,12 +109,15 @@ public sealed class WorldSession
 
     public Engine.Gameplay.Floor CreateFloor(int number) => _floors.Create(number);
 
-    public static WorldSession Start(Guid id, Guid accountId, string classId, Difficulty difficulty, DateTimeOffset now, ulong? seed = null)
+    public VaultFloors Floors => _floors;
+
+    public static WorldSession Start(Guid id, Guid accountId, string classId, Difficulty difficulty, DateTimeOffset now, ulong? seed = null,
+        WorldPace pace = WorldPace.Realtime)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(classId);
 
         var random = new SeededRandom(seed ?? BitConverter.ToUInt64(RandomNumberGenerator.GetBytes(sizeof(ulong))));
-        return new WorldSession(id, accountId, classId, difficulty, random, new VaultFloors(random, classId, difficulty), 1, 1, 0, now);
+        return new WorldSession(id, accountId, classId, difficulty, random, new VaultFloors(random, classId, difficulty), 1, 1, 0, now) { Pace = pace };
     }
 
     public static WorldSession FromSave(Guid id, Guid accountId, WorldSave save, DateTimeOffset createdAt)
@@ -103,7 +130,9 @@ public sealed class WorldSession
         var world = new WorldSession(id, accountId, save.ClassId, save.Difficulty, random, floors, floor, Math.Max(floor, save.DeepestFloor), save.PlaySeconds, createdAt)
         {
             TotemUses = save.TotemUses,
-            IsConquered = save.IsConquered
+            IsConquered = save.IsConquered,
+            Pace = save.Pace,
+            Turns = save.Pace == WorldPace.Turns ? save.Turns : null
         };
 
         foreach (var cleared in save.ClearedFloors ?? [])
@@ -125,7 +154,7 @@ public sealed class WorldSession
 
     public WorldSave ToSave() =>
         new(WorldSave.CurrentVersion, Random.State, ClassId, Difficulty, [.. _floors.Biomes.Select(biome => biome.Id)], Floor, DeepestFloor, PlaySeconds,
-            [.. _cleared], TotemUses, IsConquered, [.. _graves]);
+            [.. _cleared], TotemUses, IsConquered, [.. _graves], Pace, Turns);
 
     public VaultEntry ToEntry(DateTimeOffset now) => new(Id, AccountId, VaultKind.World, ToSave().ToJson(), CreatedAt, now);
 

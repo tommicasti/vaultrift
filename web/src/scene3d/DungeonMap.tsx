@@ -1,8 +1,11 @@
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { AdditiveBlending, Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, PlaneGeometry, Quaternion, ShaderMaterial, Shape, ShapeGeometry, Vector3, type Material } from 'three'
+import { AdditiveBlending, Color, DoubleSide, InstancedBufferAttribute, InstancedMesh, Matrix4, MeshStandardMaterial, Object3D, PlaneGeometry, Quaternion, ShaderMaterial, Shape, ShapeGeometry, Vector3, type Group, type Material, type PointLight } from 'three'
+import { GroundCover, GroundProps, WallDressing } from './BiomeDressing'
+import { depthOf, topOf } from './groundPaint'
 import type { KitPiece } from './kit'
 import { biomeLook, cell } from './models'
+import { detectLowPower } from './viewMode'
 
 interface DungeonMapProps {
   map: string[]
@@ -12,6 +15,7 @@ interface DungeonMapProps {
   cutaway?: boolean
   biome: string | undefined
   kit: Record<string, KitPiece>
+  propDensity?: number
 }
 
 interface Placement {
@@ -61,12 +65,16 @@ function isWall(map: string[], x: number, y: number): boolean {
   return symbol === undefined || symbol === '#'
 }
 
-export function DungeonMap({ map, focusY, cutaway = true, biome, kit, hole, blocked }: DungeonMapProps) {
+export function DungeonMap({ map, focusY, cutaway = true, biome, kit, hole, blocked, propDensity = 1 }: DungeonMapProps) {
   const look = biomeLook(biome)
   const torchChance = look.torches ?? baseTorchChance
   const sideTorches = look.torches !== undefined
   const holeX = hole?.x
   const holeY = hole?.y
+  const heights = useMemo(
+    () => ({ floor: topOf(kit.floor?.geometry, 0), wall: topOf(kit.wall?.geometry, 3), wallDepth: depthOf(kit.wall?.geometry, 0.6) }),
+    [kit],
+  )
 
   const layout = useMemo(() => {
     const floors: Placement[] = []
@@ -194,6 +202,9 @@ export function DungeonMap({ map, focusY, cutaway = true, biome, kit, hole, bloc
     <group>
       <Instances piece={kit.floor} material={tinted.floor} placements={layout.floors} receiveShadow />
       <Instances piece={kit['floor-rocks']} material={tinted.rocks} placements={layout.rocks} receiveShadow />
+      <GroundCover map={map} biome={biome} top={heights.floor} hole={hole} />
+      <GroundProps map={map} biome={biome} top={heights.floor} hole={hole} blocked={blocked} density={propDensity} />
+      <WallDressing map={map} biome={biome} wallTop={heights.wall} wallDepth={heights.wallDepth} focusY={focusY} cutaway={cutaway} />
       <Instances piece={kit.wall} material={tinted.wall} placements={cut.walls} castShadow receiveShadow />
       <Instances piece={kit['wall-cracked']} material={tinted.cracked} placements={cut.cracked} castShadow receiveShadow />
       <Instances piece={kit.pillar} material={tinted.pillar} placements={cut.pillars} castShadow />
@@ -208,6 +219,7 @@ export function DungeonMap({ map, focusY, cutaway = true, biome, kit, hole, bloc
       ))}
       <Instances piece={kit.torch} placements={cut.torches} />
       <Flames placements={cut.torches} />
+      {look.dim !== undefined && <TorchLights placements={cut.torches} />}
       <Liquid placements={layout.lava} kind="lava" depth={0.35} />
       <Embers placements={layout.lava} />
       <Liquid placements={layout.water} kind="water" depth={0.25} />
@@ -561,6 +573,53 @@ function Currents({ placements }: { placements: Placement[] }) {
         <meshBasicMaterial color="#e8faff" transparent opacity={0.85} side={DoubleSide} depthWrite={false} />
       </instancedMesh>
     </>
+  )
+}
+
+const torchLightCount = detectLowPower() ? 3 : 6
+const torchLightColor = '#ff9a40'
+const torchLightIntensity = 60
+const torchPickMs = 250
+
+function TorchLights({ placements }: { placements: Placement[] }) {
+  const group = useRef<Group>(null)
+  const lastPick = useRef(-Infinity)
+  const ground = useMemo(() => new Vector3(), [])
+  const ahead = useMemo(() => new Vector3(), [])
+
+  useFrame(({ camera, clock }) => {
+    const lights = group.current?.children as PointLight[] | undefined
+    if (!lights) return
+    const now = clock.elapsedTime * 1000
+
+    if (now - lastPick.current > torchPickMs) {
+      lastPick.current = now
+      camera.getWorldDirection(ahead)
+      const reach = ahead.y < -0.05 ? -camera.position.y / ahead.y : 0
+      ground.copy(camera.position).addScaledVector(ahead, reach)
+      const nearest = [...placements].sort((a, b) => Math.hypot(a.x - ground.x, a.z - ground.z) - Math.hypot(b.x - ground.x, b.z - ground.z)).slice(0, lights.length)
+      lights.forEach((light, index) => {
+        const torch = nearest[index]
+        light.userData.off = torch === undefined
+        if (!torch) return
+        const facing = torch.rotation ?? 0
+        light.position.set(torch.x + Math.sin(facing) * 0.9, 3.2, torch.z + Math.cos(facing) * 0.9)
+        light.userData.seed = torch.x * 0.37 + torch.z * 0.71
+      })
+    }
+
+    lights.forEach(light => {
+      const seed = (light.userData.seed as number | undefined) ?? 0
+      light.intensity = light.userData.off !== false ? 0 : torchLightIntensity * (0.85 + Math.sin(clock.elapsedTime * 9 + seed) * 0.08 + Math.sin(clock.elapsedTime * 23 + seed * 3) * 0.05)
+    })
+  })
+
+  return (
+    <group ref={group}>
+      {Array.from({ length: torchLightCount }, (_, index) => (
+        <pointLight key={index} color={torchLightColor} intensity={0} distance={18} decay={1.5} />
+      ))}
+    </group>
   )
 }
 

@@ -6,6 +6,7 @@ using Vaultrift.Engine.Gameplay;
 using Vaultrift.Engine.Items;
 using Vaultrift.Api.Mapping;
 using Vaultrift.Api.Realtime;
+using Vaultrift.Api.Turns;
 using Vaultrift.Infrastructure.Content;
 using Vaultrift.Infrastructure.Realtime;
 using Vaultrift.Infrastructure.Vault;
@@ -15,7 +16,7 @@ namespace Vaultrift.Api.Controllers;
 [ApiController]
 [Authorize]
 [Route("api/vault")]
-public sealed class VaultController(VaultService vault, RoomRegistry rooms) : ControllerBase
+public sealed class VaultController(VaultService vault, RoomRegistry rooms, TurnRegistry turns) : ControllerBase
 {
     [HttpGet]
     public ActionResult<VaultResponse> Get() => User.AccountId() is { } accountId ? Describe(accountId) : Unauthorized();
@@ -46,6 +47,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
         if (User.AccountId() is not { } accountId)
             return Unauthorized();
 
+        turns.Release(id);
+
         if (rooms.IsInWorld(id))
             return Problem("That hero is in a world right now.", statusCode: StatusCodes.Status409Conflict);
 
@@ -59,7 +62,7 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
             return Unauthorized();
 
         var classId = request.ClassId is { } wanted && ClassCatalog.Find(wanted) is not null ? wanted : ClassCatalog.All[0].Class.Id;
-        var world = vault.CreateWorld(accountId, request.Difficulty, classId);
+        var world = vault.CreateWorld(accountId, request.Difficulty, classId, request.Pace);
 
         if (world is null)
             return Problem($"An account can keep up to {VaultService.MaxWorlds} worlds.", statusCode: StatusCodes.Status409Conflict);
@@ -73,6 +76,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
         if (User.AccountId() is not { } accountId)
             return Unauthorized();
 
+        turns.Leave(accountId, id);
+
         if (rooms.IsWorldOpen(id))
             return Problem("That world is open right now.", statusCode: StatusCodes.Status409Conflict);
 
@@ -85,6 +90,7 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
         if (User.AccountId() is not { } accountId)
             return Unauthorized();
 
+        turns.Release(heroId);
         return DescribeDeposit(accountId, heroId) is { } deposit ? deposit : NotFound();
     }
 
@@ -127,6 +133,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
         if (User.AccountId() is not { } accountId)
             return Unauthorized();
 
+        turns.Release(heroId);
+
         if (rooms.IsInWorld(heroId))
             return Problem("That hero is in a world right now.", statusCode: StatusCodes.Status409Conflict);
 
@@ -139,6 +147,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
     {
         if (User.AccountId() is not { } accountId)
             return Unauthorized();
+
+        turns.Release(heroId);
 
         if (rooms.IsInWorld(heroId))
             return Problem("That hero is in a world right now.", statusCode: StatusCodes.Status409Conflict);
@@ -198,7 +208,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms) : Co
                     world.CreatedAt,
                     world.UpdatedAt,
                     world.IsConquered,
-                    world.GraveOwners ?? []))
+                    world.GraveOwners ?? [],
+                    world.Pace))
                 .ToList());
     }
 }

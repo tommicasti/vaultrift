@@ -74,7 +74,8 @@ public sealed record PlayerResponse(
     IReadOnlyList<ActiveBoostResponse> Boosts,
     Element? Resistance,
     int PoisonTurns,
-    int OffHandAttack);
+    int OffHandAttack,
+    int AttackSpeed = 0);
 
 public sealed record QuickSlotResponse(ItemResponse? Item, int Quantity);
 
@@ -193,4 +194,5 @@ public sealed record StatsPreviewResponse(
     int Evasion,
     int Critical,
     int Block,
-    Element? Resistance);
+    Element? Resistance,
+    int AttackSpeed = 0);

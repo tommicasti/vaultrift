@@ -21,7 +21,7 @@ import { ItemIcon } from './ItemIcon'
 import { MarkBadge, MarkIcon } from './MarkBadge'
 import { Sprite } from './Sprite'
 
-const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'ClassMod', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak']
+const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'Neck', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak', 'ClassMod']
 
 const oneHandedCategories = new Set(['Sword', 'Dagger'])
 
@@ -283,6 +283,15 @@ export function InventoryScreen({
                   <dd>
                     {player.block}%
                     <StatChange now={player.block} next={preview?.block} suffix="%" />
+                  </dd>
+                </>
+              )}
+              {((player.attackSpeed ?? 0) > 0 || (preview?.attackSpeed ?? 0) > 0) && (
+                <>
+                  <dt title="Real time: faster swings. Turns: chance to strike twice.">Attack speed</dt>
+                  <dd title="Real time: faster swings. Turns: chance to strike twice.">
+                    +{player.attackSpeed ?? 0}%
+                    <StatChange now={player.attackSpeed ?? 0} next={preview?.attackSpeed} suffix="%" />
                   </dd>
                 </>
               )}

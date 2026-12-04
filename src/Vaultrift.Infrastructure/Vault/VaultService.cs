@@ -31,7 +31,8 @@ public sealed record WorldCard(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     bool IsConquered = false,
-    IReadOnlyList<Guid>? GraveOwners = null);
+    IReadOnlyList<Guid>? GraveOwners = null,
+    WorldPace Pace = WorldPace.Realtime);
 
 public sealed record VaultContents(IReadOnlyList<HeroCard> Heroes, IReadOnlyList<WorldCard> Worlds);
 
@@ -94,12 +95,12 @@ public sealed class VaultService : IVaultSaver
         return hero;
     }
 
-    public WorldSession? CreateWorld(Guid accountId, Difficulty difficulty, string classId)
+    public WorldSession? CreateWorld(Guid accountId, Difficulty difficulty, string classId, WorldPace pace = WorldPace.Realtime)
     {
         if (Count(accountId, VaultKind.World) >= MaxWorlds)
             return null;
 
-        var world = WorldSession.Start(Guid.NewGuid(), accountId, classId, difficulty, _time.GetUtcNow());
+        var world = WorldSession.Start(Guid.NewGuid(), accountId, classId, difficulty, _time.GetUtcNow(), pace: pace);
         Save(world);
         return world;
     }
@@ -407,7 +408,7 @@ public sealed class VaultService : IVaultSaver
                 : save.Floor == VaultFloors.FinalFloor ? RiftArena.BiomeId
                 : null;
             return new WorldCard(entry.Id, save.Difficulty, save.Floor, save.DeepestFloor, biome, save.PlaySeconds, entry.CreatedAt, entry.UpdatedAt,
-                save.IsConquered, (save.Graves ?? []).Select(grave => grave.Owner).Distinct().ToList());
+                save.IsConquered, (save.Graves ?? []).Select(grave => grave.Owner).Distinct().ToList(), save.Pace);
         }
         catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or ArgumentException)
         {

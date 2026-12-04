@@ -24,12 +24,13 @@ const categoryRank: Record<ItemCategory, number> = {
   Body: 8,
   Feet: 9,
   Ring: 10,
-  Cloak: 11,
+  Necklace: 11,
+  Cloak: 12,
   Staff: 5,
-  ClassMod: 12,
-  Potion: 13,
-  Scroll: 14,
-  Rune: 15,
+  ClassMod: 13,
+  Potion: 14,
+  Scroll: 15,
+  Rune: 16,
 }
 
 const storageKey = 'vaultrift.backpackSort'

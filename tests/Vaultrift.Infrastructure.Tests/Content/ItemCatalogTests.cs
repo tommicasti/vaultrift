@@ -6,7 +6,7 @@ namespace Vaultrift.Infrastructure.Tests.Content;
 public class ItemCatalogTests
 {
     private static readonly EquipmentKind[] GearKinds =
-        [EquipmentKind.Shield, EquipmentKind.Head, EquipmentKind.Body, EquipmentKind.Feet, EquipmentKind.Ring, EquipmentKind.Cloak];
+        [EquipmentKind.Shield, EquipmentKind.Head, EquipmentKind.Body, EquipmentKind.Feet, EquipmentKind.Ring, EquipmentKind.Cloak, EquipmentKind.Necklace];
 
     private static readonly Rarity[] NonLegendary = [Rarity.Common, Rarity.Rare, Rarity.Epic];
 
@@ -67,6 +67,7 @@ public class ItemCatalogTests
     [InlineData(EquipmentKind.Body, StatType.Defense)]
     [InlineData(EquipmentKind.Feet, StatType.Evasion)]
     [InlineData(EquipmentKind.Cloak, StatType.Evasion)]
+    [InlineData(EquipmentKind.Necklace, StatType.AttackSpeed)]
     public void Gear_GivesThePrincipalBonusOfItsKind(EquipmentKind kind, StatType principal)
     {
         Assert.All(
@@ -108,6 +109,19 @@ public class ItemCatalogTests
     {
         foreach (var kind in GearKinds)
             Assert.Equal(3, Gear.Count(item => item.Kind == kind && item.Rarity == Rarity.Legendary));
+    }
+
+    [Fact]
+    public void Necklaces_GetQuickerWithRarity()
+    {
+        var fastest = Enum.GetValues<Rarity>()
+            .Where(rarity => Gear.Any(item => item.Kind == EquipmentKind.Necklace && item.Rarity == rarity))
+            .Select(rarity => Gear
+                .Where(item => item.Kind == EquipmentKind.Necklace && item.Rarity == rarity)
+                .Min(item => item.Modifiers.Single(modifier => modifier.Stat == StatType.AttackSpeed).Amount))
+            .ToList();
+
+        Assert.Equal([4, 7, 10, 12], fastest);
     }
 
     [Fact]

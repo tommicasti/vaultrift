@@ -7,6 +7,7 @@ export interface Turn {
   id: number
   events: GameEvent[]
   enemiesBefore: EnemyState[]
+  startedAt?: number
 }
 
 export interface Popup {
@@ -18,9 +19,20 @@ export interface Popup {
   delayMs: number
 }
 
+export interface TurnImpact {
+  delayMs: number
+  strength: number
+  dirX: number
+  dirY: number
+  critical: boolean
+  fatal?: boolean
+}
+
 export interface TurnCues {
   hero?: Cue
+  heroImpact?: TurnImpact
   enemies: Map<number, Cue>
+  enemyImpacts: Map<number, TurnImpact>
   dying: EnemyState[]
   popups: Popup[]
   projectiles: Projectile3D[]
@@ -41,7 +53,7 @@ const contactDelayMs = 240
 const flightStepMs = 72
 
 export function cuesForTurn(turn: Turn | null, enemiesAfter: EnemyState[], player: PlayerState, mainHand: ItemInfo | undefined, offHand: ItemInfo | undefined): TurnCues {
-  const cues: TurnCues = { enemies: new Map(), dying: [], popups: [], projectiles: [], bursts: [], arcs: [], trail: new Set() }
+  const cues: TurnCues = { enemies: new Map(), enemyImpacts: new Map(), dying: [], popups: [], projectiles: [], bursts: [], arcs: [], trail: new Set() }
   if (!turn) return cues
 
   const before = new Map(turn.enemiesBefore.map(enemy => [enemy.id, enemy]))
@@ -63,6 +75,13 @@ export function cuesForTurn(turn: Turn | null, enemiesAfter: EnemyState[], playe
     const existing = cues.enemies.get(id)
     if (existing?.hold) return
     cues.enemies.set(id, { id: turn.id * 100 + order++, clip, delayMs, hold })
+  }
+  const push = (target: TilePosition | undefined, from: TilePosition | undefined, delayMs: number, strength: number, critical = false): TurnImpact | undefined => {
+    if (!target) return undefined
+    const dx = from ? target.x - from.x : 0
+    const dy = from ? target.y - from.y : 0
+    const length = Math.hypot(dx, dy)
+    return { delayMs, strength, critical, dirX: length > 0 ? dx / length : 0, dirY: length > 0 ? dy / length : 0 }
   }
   const popup = (position: TilePosition | undefined, text: string, tone: Popup['tone'], delayMs: number) => {
     if (!position) return
@@ -164,6 +183,8 @@ export function cuesForTurn(turn: Turn | null, enemiesAfter: EnemyState[], playe
         const enemy = before.get(event.enemyId ?? -1)
         if (enemy && !after.has(enemy.id)) cues.dying.push(enemy)
         enemyCue(event.enemyId, 'Death', hitDelayMs, true)
+        const fatal = push(enemy, player, hitDelayMs, 1)
+        if (fatal && event.enemyId !== undefined) cues.enemyImpacts.set(event.enemyId, { ...fatal, fatal: true })
         break
       }
       case 'EnemyAttackedPlayer':
@@ -173,6 +194,7 @@ export function cuesForTurn(turn: Turn | null, enemiesAfter: EnemyState[], playe
 
     if (event.type === 'EnemyAttackedPlayer') {
       const delay = enemyStrikeDelayMs + contactDelayMs + order * 40
+      if (!event.isDodged) cues.heroImpact ??= push(player, spot(event.enemyId), delay, event.isBlocked ? 0.5 : 1)
       if (event.isDodged) popup(player, 'Dodge', 'miss', delay)
       else if (event.isBlocked) {
         popup(player, event.damage ? `${event.damage}` : 'Block', event.damage ? 'player' : 'miss', delay)
@@ -199,6 +221,8 @@ export function cuesForTurn(turn: Turn | null, enemiesAfter: EnemyState[], playe
         if (event.effectiveness === 'Effective') popup(position, 'Weak!', 'weak', hitDelayMs + 120)
         if (event.effectiveness === 'Resisted') popup(position, 'Resisted', 'resisted', hitDelayMs + 120)
         enemyCue(event.enemyId, 'Hit', hitDelayMs)
+        const impact = push(position, player, hitDelayMs, event.isCritical ? 1.35 : 0.95, event.isCritical === true)
+        if (impact && !cues.enemyImpacts.has(event.enemyId)) cues.enemyImpacts.set(event.enemyId, impact)
       }
       continue
     }

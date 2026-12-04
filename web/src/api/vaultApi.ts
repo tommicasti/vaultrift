@@ -13,6 +13,8 @@ export interface VaultHero {
   gear: HeroGearItem[]
 }
 
+export type WorldPace = 'Realtime' | 'Turns'
+
 export interface VaultWorld {
   id: string
   difficulty: Difficulty
@@ -26,6 +28,7 @@ export interface VaultWorld {
   updatedAt: string
   isConquered: boolean
   graveHeroIds: string[]
+  pace: WorldPace
 }
 
 export interface VaultInfo {
@@ -75,8 +78,8 @@ export function deleteHero(heroId: string): Promise<VaultInfo> {
   return send<VaultInfo>('DELETE', `/heroes/${heroId}`)
 }
 
-export function createWorld(difficulty: Difficulty, classId: string): Promise<VaultWorld> {
-  return send<VaultWorld>('POST', '/worlds', { difficulty, classId })
+export function createWorld(difficulty: Difficulty, classId: string, pace: WorldPace): Promise<VaultWorld> {
+  return send<VaultWorld>('POST', '/worlds', { difficulty, classId, pace })
 }
 
 export function deleteWorld(worldId: string): Promise<VaultInfo> {

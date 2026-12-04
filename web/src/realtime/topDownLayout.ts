@@ -1,4 +1,4 @@
-import { clearLine, visibleTiles, type Visibility } from '../scene3d/vision'
+import { clearLine, revealedTiles, visibleTiles, type Visibility } from '../scene3d/vision'
 
 export const playTile = 40
 export const exploreRadius = 7
@@ -21,6 +21,10 @@ export interface Vision {
 
 export function sightFrom(map: string[], x: number, y: number, radius = exploreRadius): Visibility {
   return visibleTiles(map, Math.round(x), Math.round(y), radius)
+}
+
+export function revealFrom(map: string[], x: number, y: number): Visibility {
+  return revealedTiles(map, Math.round(x), Math.round(y))
 }
 
 export function explore(explored: Set<string>, map: readonly string[], sight: Visibility): boolean {

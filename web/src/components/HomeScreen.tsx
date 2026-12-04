@@ -3,7 +3,7 @@ import { DepositScreen } from './DepositScreen'
 import { PlayersScreen } from './PlayersScreen'
 import type { AccountInfo } from '../api/accountApi'
 import type { Difficulty } from '../api/types'
-import type { VaultHero, VaultWorld } from '../api/vaultApi'
+import type { VaultHero, VaultWorld, WorldPace } from '../api/vaultApi'
 import { biomeNames } from '../game/biomes'
 import { classLabel } from '../game/heroNames'
 import { biomeIds } from '../scene3d/models'
@@ -18,6 +18,7 @@ export type HomeTab = 'solo' | 'coop'
 const tabKey = 'vaultrift.homeTab'
 const heroKey = 'vaultrift.selectedHero'
 const difficultyKey = 'vaultrift.worldDifficulty'
+const paceKey = 'vaultrift.worldPace'
 const worldCodeLength = 6
 const defaultClass = 'knight'
 const coopDifficulty: Difficulty = 'Hard'
@@ -42,6 +43,15 @@ function store(key: string, value: string) {
   } catch {
     return
   }
+}
+
+const paces: { id: WorldPace; label: string; description: string }[] = [
+  { id: 'Realtime', label: 'Real time', description: 'Monsters move on their own. Fast and frantic; the only way to play with friends.' },
+  { id: 'Turns', label: 'Turns', description: 'Every step is a turn: monsters move only when you do. Think before you strike.' },
+]
+
+function loadPace(): WorldPace {
+  return load(paceKey) === 'Turns' ? 'Turns' : 'Realtime'
 }
 
 function loadDifficulty(): Difficulty {
@@ -73,7 +83,7 @@ interface HomeScreenProps {
   onNewHero: (classId: string, name: string) => Promise<string | null>
   onForgetHero: (hero: VaultHero) => void
   onPlay: (hero: VaultHero, world: VaultWorld, shared: boolean) => void
-  onNewWorld: (hero: VaultHero, difficulty: Difficulty, shared: boolean) => void
+  onNewWorld: (hero: VaultHero, difficulty: Difficulty, shared: boolean, pace: WorldPace) => void
   onForgetWorld: (world: VaultWorld) => void
   onJoin: (hero: VaultHero, code: string) => void
 }
@@ -196,7 +206,7 @@ export function HomeScreen(props: HomeScreenProps) {
           {choosingWorld && hero && (
             <WorldPicker
               hero={hero}
-              worlds={shared ? worlds.filter(world => world.difficulty === coopDifficulty) : worlds}
+              worlds={shared ? worlds.filter(world => world.difficulty === coopDifficulty && world.pace !== 'Turns') : worlds}
               shared={shared}
               busy={busy}
               onClose={() => setChoosingWorld(false)}
@@ -204,9 +214,9 @@ export function HomeScreen(props: HomeScreenProps) {
                 setChoosingWorld(false)
                 props.onPlay(hero, world, shared)
               }}
-              onNew={difficulty => {
+              onNew={(difficulty, pace) => {
                 setChoosingWorld(false)
-                props.onNewWorld(hero, difficulty, shared)
+                props.onNewWorld(hero, difficulty, shared, pace)
               }}
               onForget={props.onForgetWorld}
             />
@@ -347,14 +357,26 @@ interface WorldPickerProps {
   busy: boolean
   onClose: () => void
   onPlay: (world: VaultWorld) => void
-  onNew: (difficulty: Difficulty) => void
+  onNew: (difficulty: Difficulty, pace: WorldPace) => void
   onForget: (world: VaultWorld) => void
 }
 
 function WorldPicker({ hero, worlds, shared, busy, onClose, onPlay, onNew, onForget }: WorldPickerProps) {
   const [chosen, setChosen] = useState<Difficulty>(loadDifficulty)
+  const [tab, setTab] = useState<WorldPace>(loadPace)
+  const [chosenPace, setChosenPace] = useState<WorldPace>(loadPace)
+  const listed = shared ? worlds : worlds.filter(world => world.pace === tab)
+  const [creating, setCreating] = useState(shared || listed.length === 0)
+  const pace: WorldPace = shared ? 'Realtime' : chosenPace
   const difficulty = shared ? coopDifficulty : chosen
   const offered = shared ? difficulties.filter(option => option.id === coopDifficulty) : difficulties
+
+  function showTab(next: WorldPace) {
+    store(paceKey, next)
+    setTab(next)
+    setChosenPace(next)
+    setCreating(worlds.every(world => world.pace !== next))
+  }
 
   return (
     <div className="home-worlds" role="dialog" aria-label={shared ? 'Host a world' : 'Choose a world'}>
@@ -364,9 +386,26 @@ function WorldPicker({ hero, worlds, shared, busy, onClose, onPlay, onNew, onFor
           <button onClick={onClose}>Cancel</button>
         </div>
 
-        {worlds.length > 0 && (
+        {!shared && !creating && (
+          <div className="pace-tabs" role="tablist" aria-label="World pace">
+            {paces.map(option => (
+              <button
+                key={option.id}
+                role="tab"
+                aria-selected={tab === option.id}
+                className={tab === option.id ? 'pace-tab active' : 'pace-tab'}
+                onClick={() => showTab(option.id)}
+              >
+                {option.label}
+                <span className="pace-tab-count">{worlds.filter(world => world.pace === option.id).length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {creating ? null : listed.length > 0 ? (
           <ul className="home-world-list">
-            {worlds.map(world => (
+            {listed.map(world => (
               <li key={world.id} className="home-world-row">
                 <span className={`home-badge difficulty-${world.difficulty.toLowerCase()}`}>{world.difficulty}</span>
                 <span className="home-world-text">
@@ -386,30 +425,63 @@ function WorldPicker({ hero, worlds, shared, busy, onClose, onPlay, onNew, onFor
               </li>
             ))}
           </ul>
+        ) : (
+          !shared && <p className="label home-worlds-empty">{tab === 'Turns' ? 'No turn-based worlds yet.' : 'No real-time worlds yet.'}</p>
         )}
 
-        <fieldset className="difficulty-picker">
-          <legend className="label">New world</legend>
-          {offered.map(option => (
-            <label key={option.id} className={`difficulty-option difficulty-${option.id.toLowerCase()}${option.id === difficulty ? ' active' : ''}`}>
-              <input
-                type="radio"
-                name="world-difficulty"
-                value={option.id}
-                checked={option.id === difficulty}
-                onChange={() => {
-                  store(difficultyKey, option.id)
-                  setChosen(option.id)
-                }}
-              />
-              <strong>{option.id}</strong>
-              <span>{option.description}</span>
-            </label>
-          ))}
-        </fieldset>
-        <button className="home-play" disabled={busy} onClick={() => onNew(difficulty)}>
-          Start a new {difficulty} world
-        </button>
+        {!creating ? (
+          <button className="home-play home-new-world" disabled={busy} onClick={() => setCreating(true)}>
+            New world
+          </button>
+        ) : (
+          <div className="home-new-world-panel">
+            {!shared && worlds.length > 0 && (
+              <button className="home-back-to-worlds" onClick={() => setCreating(false)}>
+                ← Your worlds
+              </button>
+            )}
+            {!shared && (
+              <fieldset className="pace-picker">
+                <legend className="label">New world</legend>
+                {paces.map(option => (
+                  <label key={option.id} className={`pace-option${option.id === pace ? ' active' : ''}`}>
+                    <input
+                      type="radio"
+                      name="world-pace"
+                      value={option.id}
+                      checked={option.id === pace}
+                      onChange={() => setChosenPace(option.id)}
+                    />
+                    <strong>{option.label}</strong>
+                    <span>{option.description}</span>
+                  </label>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="difficulty-picker">
+              {shared && <legend className="label">New world</legend>}
+              {offered.map(option => (
+                <label key={option.id} className={`difficulty-option difficulty-${option.id.toLowerCase()}${option.id === difficulty ? ' active' : ''}`}>
+                  <input
+                    type="radio"
+                    name="world-difficulty"
+                    value={option.id}
+                    checked={option.id === difficulty}
+                    onChange={() => {
+                      store(difficultyKey, option.id)
+                      setChosen(option.id)
+                    }}
+                  />
+                  <strong>{option.id}</strong>
+                  <span>{option.description}</span>
+                </label>
+              ))}
+            </fieldset>
+            <button className="home-play" disabled={busy} onClick={() => onNew(difficulty, pace)}>
+              Start a new {difficulty} world{pace === 'Turns' ? ' in turns' : ''}
+            </button>
+          </div>
+        )}
       </div>
     </div>
   )

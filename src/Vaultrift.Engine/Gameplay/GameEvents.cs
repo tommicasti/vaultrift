@@ -78,6 +78,8 @@ public sealed record EnemyKnockedBack(int EnemyId, Position To) : GameEvent;
 
 public sealed record ArrowFlew(IReadOnlyList<Position> Path, bool Powered = false) : GameEvent;
 
+public sealed record PlayerStruckTwice : GameEvent;
+
 public sealed record PlayerSwept(IReadOnlyList<Position> Tiles) : GameEvent;
 
 public sealed record PlayerThrust(IReadOnlyList<Position> Tiles) : GameEvent;
@@ -189,6 +191,8 @@ public sealed record GraveAwaits(Position At, int Count) : GameEvent;
 public sealed record SpareWeaponTaken(ItemInstance Item) : GameEvent;
 
 public sealed record HeroLost : GameEvent;
+
+public sealed record RewardGranted(ItemInstance Item, bool Stashed) : GameEvent;
 
 public sealed record WeaponImbued(ItemInstance Weapon) : GameEvent;
 
