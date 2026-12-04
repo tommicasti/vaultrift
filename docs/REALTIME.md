@@ -953,3 +953,22 @@ Ora, quando premi attacco:
   | Brothers in Arms | battere il Custode in un mondo co-op insieme a un altro eroe |
 
   Le soglie sono state alzate dopo la prima versione (che chiedeva 500 mostri, 25 boss, un mimic, un leggendario…), troppo facile. I contatori sommano tutti gli eroi dell'account. `LiveFeats` ha i campi nuovi; `Room` li riempie dagli eventi realtime e dagli acquisti, `GamesController.FeatsOf` da quelli a turni.
+
+### Biomi poveri arricchiti e simulazione dei livelli
+
+- **Oggetti nuovi** (`props.glb` passa a 35 modelli). I colori sono adattati al bioma con `tint`, che clona il materiale e ne moltiplica il colore:
+
+  | Bioma | Oggetti |
+  |---|---|
+  | Deserto | guglie di roccia color sabbia, alberi secchi, gabbie toraciche, pietre |
+  | Picchi gelati | pini, alberi spogli innevati, pietre e guglie chiare |
+  | Vulcano | guglie e massi scuri, alberi carbonizzati, ossa annerite |
+  | Grotta fungina | tronchi, rocce e cespugli violacei |
+  | Tempio del cielo | colonne bianche, pietre e massi chiari |
+
+  Gli oggetti vicino ai muri ora compaiono nel 45% delle caselle adatte (prima 30%), in tutti i biomi.
+- **Simulazione dei livelli:** un mondo dopo l'altro, con tutti i mostri generati da `VaultFloors` e l'esperienza calcolata da `Progression` (boss sempre uccisi, altri mostri al 100% o al 70%):
+  - nel primo mondo l'eroe sale di circa un livello per piano e finisce tra il 21 e il 24;
+  - dal secondo mondo i mostri ripartono dal livello 1, e oltre i 4 livelli di distanza l'esperienza scende al 10%: si guadagna 1 livello ogni 1,5–2 mondi;
+  - il livello 40 arriva dopo 23–36 mondi completi (Hard e Hardcore 23–30, Normal 29–36);
+  - circa 520–730 mostri e 20 boss per mondo: Monster Hunter in 4–5 mondi, Boss Hunter in 5.

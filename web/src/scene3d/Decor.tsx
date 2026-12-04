@@ -1,5 +1,5 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { InstancedMesh, Object3D } from 'three'
+import { Color, InstancedMesh, type Material, MeshStandardMaterial, Object3D } from 'three'
 import { useKit, type KitPiece } from './kit'
 import { cell, modelUrls } from './models'
 
@@ -18,14 +18,15 @@ interface KitProp {
   scale: number
   depth: number
   faceWall?: boolean
+  tint?: string
 }
 
 type DecorType = Part[] | KitProp
 
 const propScale = 1.3
 
-function prop(kit: string, scale: number, depth: number, faceWall = false): KitProp {
-  return { kit, scale: scale * propScale, depth, faceWall }
+function prop(kit: string, scale: number, depth: number, faceWall = false, tint?: string): KitProp {
+  return { kit, scale: scale * propScale, depth, faceWall, tint }
 }
 
 const toadstool: DecorType = [
@@ -80,11 +81,6 @@ const skull: DecorType = [
   { shape: 'sphere', color: '#ece4d0', at: [0, 0.16, 0], size: [0.2, 0.18, 0.22] },
   { shape: 'box', color: '#ece4d0', at: [0, 0.06, 0.1], size: [0.16, 0.08, 0.1] },
 ]
-const pine: DecorType = [
-  { shape: 'cylinder', color: '#6a4a2a', at: [0, 0.2, 0], size: [0.08, 0.4, 0.08] },
-  { shape: 'cone', color: '#3a6a5a', at: [0, 0.75, 0], size: [0.4, 0.8, 0.4] },
-  { shape: 'cone', color: '#f4f8ff', at: [0, 1.05, 0], size: [0.22, 0.35, 0.22] },
-]
 const armorStand: DecorType = [
   { shape: 'cylinder', color: '#5a4a3a', at: [0, 0.5, 0], size: [0.05, 1, 0.05] },
   { shape: 'sphere', color: '#a8acb4', at: [0, 1.05, 0], size: [0.3, 0.32, 0.22] },
@@ -112,21 +108,36 @@ const biomeDecor: Record<string, DecorType[]> = {
     prop('gravestone', 0.9, 0.4, true), prop('ribcage', 1, 0.8), prop('bone', 1.2, 0.3), prop('shrine', 0.9, 1, true),
   ],
   forest: [toadstool, prop('bush', 0.8, 1.8, true), prop('bush-low', 1, 1.6), prop('rock-mossy', 1.3, 0.7), prop('grass-tuft', 1.3, 0.8), prop('tree', 0.75, 3.3)],
-  desert: [cactus, sandstone, skull],
-  snow: [snowdrift, iceSpike, pine],
+  desert: [
+    cactus, sandstone, skull, prop('spire', 0.7, 2.6, false, '#e8c088'), prop('dead-tree', 1, 1, false, '#7a5a3e'),
+    prop('ribcage', 1, 0.8), prop('stone', 1, 0.9, false, '#f0d098'),
+  ],
+  snow: [
+    snowdrift, iceSpike, prop('pine', 0.7, 2), prop('dead-tree-tall', 0.6, 0.7, false, '#e4ecf6'),
+    prop('stone', 1.1, 0.9, false, '#eef4ff'), prop('spire', 0.6, 2.6, false, '#dfe8f4'),
+  ],
   castle: [
     armorStand, prop('armchair', 1, 1.6, true), prop('cabinet', 1, 1, true), prop('shelf', 1.1, 0.55, true),
     prop('lamp', 0.9, 0.9), prop('chair', 1.1, 0.9, true), prop('frame', 1.4, 0.5, true),
   ],
   swamp: [reeds, lily, toadstool, prop('bush-low', 0.9, 1.6), prop('rock-mossy', 1.2, 0.7), prop('grass-tuft', 1.3, 0.8)],
-  volcano: [magmaRock, obsidian],
+  volcano: [
+    magmaRock, obsidian, prop('spire', 0.7, 2.6, false, '#4a3836'), prop('dead-tree', 1, 1, false, '#2c2220'),
+    prop('crag', 0.5, 3.3, false, '#3a2c2a'), prop('ribcage', 1, 0.8, false, '#a89888'),
+  ],
   ruins: [brokenColumn, rubble, prop('boulder', 1, 1.2), prop('rock-mossy', 1.2, 0.7), prop('grass-tuft', 1.2, 0.8)],
   mines: [
     crystalCluster, prop('gold', 1.3, 1.1), prop('iron', 1.8, 0.8), prop('copper-bars', 1.3, 1.1),
     prop('pallet', 1, 1.8, true), prop('logs', 1, 1.6, true), prop('stones', 1.1, 1.5),
   ],
-  fungal: [glowShroom, toadstool, tinyShrooms],
-  sky: [cloud, skyCrystal],
+  fungal: [
+    glowShroom, toadstool, tinyShrooms, prop('log', 1.3, 1.4), prop('rock-mossy', 1.2, 0.7, false, '#c8b0e8'),
+    prop('bush-low', 0.9, 1.6, false, '#b898e0'),
+  ],
+  sky: [
+    cloud, skyCrystal, prop('pillar', 0.6, 1, false, '#f0f4ff'), prop('stone', 1, 0.9, false, '#f4f8ff'),
+    prop('crag', 0.4, 3.3, false, '#e8eef8'),
+  ],
   rift: [riftShard, voidOrb],
 }
 
@@ -164,7 +175,7 @@ export function Decor({ map, biome, blocked }: DecorProps) {
     const byType: Spot[][] = types.map(() => [])
     map.forEach((row, y) => {
       for (let x = 0; x < row.length; x++) {
-        if (row[x] !== '.' || blocked.has(`${x},${y}`) || hash(x, y, 1) > 0.3) continue
+        if (row[x] !== '.' || blocked.has(`${x},${y}`) || hash(x, y, 1) > 0.45) continue
 
         const wall = sides.find(([dx, dy]) => (map[y + dy]?.[x + dx] ?? '#') === '#')
         if (!wall) continue
@@ -199,7 +210,7 @@ export function Decor({ map, biome, blocked }: DecorProps) {
         Array.isArray(type) ? (
           type.map((part, partIndex) => <PartInstances key={`${typeIndex}-${partIndex}`} part={part} spots={spots[typeIndex]} />)
         ) : kit[type.kit] ? (
-          <KitInstances key={`${typeIndex}-${type.kit}`} piece={kit[type.kit]} spots={spots[typeIndex]} />
+          <KitInstances key={`${typeIndex}-${type.kit}`} piece={kit[type.kit]} tint={type.tint} spots={spots[typeIndex]} />
         ) : null,
       )}
     </>
@@ -251,8 +262,9 @@ function PartInstances({ part, spots }: { part: Part; spots: Spot[] }) {
   )
 }
 
-function KitInstances({ piece, spots }: { piece: KitPiece; spots: Spot[] }) {
+function KitInstances({ piece, tint, spots }: { piece: KitPiece; tint?: string; spots: Spot[] }) {
   const ref = useRef<InstancedMesh>(null)
+  const material = useMemo(() => tinted(piece.material, tint), [piece.material, tint])
 
   useLayoutEffect(() => {
     const mesh = ref.current
@@ -271,5 +283,12 @@ function KitInstances({ piece, spots }: { piece: KitPiece; spots: Spot[] }) {
 
   if (spots.length === 0) return null
 
-  return <instancedMesh key={spots.length} ref={ref} args={[piece.geometry, piece.material, spots.length]} castShadow receiveShadow />
+  return <instancedMesh key={spots.length} ref={ref} args={[piece.geometry, material, spots.length]} castShadow receiveShadow />
+}
+
+function tinted(material: Material, tint: string | undefined): Material {
+  if (!tint || !(material instanceof MeshStandardMaterial)) return material
+  const copy = material.clone()
+  copy.color = new Color(tint)
+  return copy
 }

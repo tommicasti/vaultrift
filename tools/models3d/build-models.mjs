@@ -203,6 +203,9 @@ await kit('props', [
   ['lamp', `${FUR}/lamp_standing.gltf`], ['chair', `${FUR}/chair_A.gltf`], ['frame', `${FUR}/pictureframe_standing_A.gltf`],
   ['gold', `${RES}/Gold_Nuggets.gltf`], ['iron', `${RES}/Iron_Nugget_Large.gltf`], ['copper-bars', `${RES}/Copper_Bars_Stack_Small.gltf`],
   ['pallet', `${RES}/Pallet_Wood_Covered_A.gltf`], ['logs', `${RES}/Wood_Log_Stack.gltf`], ['stones', `${RES}/Stone_Chunks_Large.gltf`],
+  ['dead-tree', `${NAT}/Tree_Bare_1_A_Color1.gltf`], ['dead-tree-tall', `${NAT}/Tree_Bare_2_B_Color1.gltf`], ['pine', `${NAT}/Tree_4_A_Color1.gltf`],
+  ['spire', `${NAT}/Rock_3_K_Color1.gltf`], ['stone', `${NAT}/Rock_1_F_Color1.gltf`], ['crag', `${NAT}/Rock_2_E_Color1.gltf`],
+  ['pillar', `${H}/pillar.gltf`], ['log', `${RES}/Wood_Log_A.gltf`],
 ]);
 
 const clipSets = {
