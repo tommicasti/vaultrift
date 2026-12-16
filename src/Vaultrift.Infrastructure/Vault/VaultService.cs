@@ -6,6 +6,7 @@ using Vaultrift.Engine.Persistence;
 using Vaultrift.Infrastructure.Accounts;
 using Vaultrift.Infrastructure.Content;
 using Vaultrift.Infrastructure.Levels;
+using Vaultrift.Infrastructure.Overworld;
 using Vaultrift.Infrastructure.Persistence;
 using Vaultrift.Infrastructure.Realtime;
 
@@ -19,7 +20,8 @@ public sealed record HeroCard(
     IReadOnlyList<Difficulty> Played,
     long PlaySeconds,
     IReadOnlyDictionary<EquipmentSlot, ItemSnapshot> Gear,
-    DateTimeOffset UpdatedAt);
+    DateTimeOffset UpdatedAt,
+    HeroLook? Look = null);
 
 public sealed record WorldCard(
     Guid Id,
@@ -34,12 +36,15 @@ public sealed record WorldCard(
     IReadOnlyList<Guid>? GraveOwners = null,
     WorldPace Pace = WorldPace.Realtime);
 
-public sealed record VaultContents(IReadOnlyList<HeroCard> Heroes, IReadOnlyList<WorldCard> Worlds);
+public sealed record OverworldCard(Guid Id, string Seed, long PlaySeconds, int Visited, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
 
-public sealed class VaultService : IVaultSaver
+public sealed record VaultContents(IReadOnlyList<HeroCard> Heroes, IReadOnlyList<WorldCard> Worlds, IReadOnlyList<OverworldCard>? Overworlds = null);
+
+public sealed class VaultService : IVaultSaver, IOverworldSaver
 {
     public const int MaxHeroes = 24;
     public const int MaxWorlds = 24;
+    public const int MaxOverworlds = 8;
     public const int DepositCapacity = 24;
 
     private readonly IVaultRepository _vault;
@@ -80,17 +85,39 @@ public sealed class VaultService : IVaultSaver
 
         return new VaultContents(
             entries.Where(entry => entry.Kind == VaultKind.Hero).Select(HeroCardOf).OfType<HeroCard>().ToList(),
-            entries.Where(entry => entry.Kind == VaultKind.World).Select(WorldCardOf).OfType<WorldCard>().ToList());
+            entries.Where(entry => entry.Kind == VaultKind.World).Select(WorldCardOf).OfType<WorldCard>().ToList(),
+            entries.Where(entry => entry.Kind == VaultKind.Overworld).Select(OverworldCardOf).OfType<OverworldCard>().ToList());
     }
 
-    public HeroSession? CreateHero(Guid accountId, ClassDefinition playerClass, string? name)
+    public OverworldSession? CreateOverworld(Guid accountId, ulong? seed = null)
+    {
+        if (Count(accountId, VaultKind.Overworld) >= MaxOverworlds)
+            return null;
+
+        var world = OverworldSession.Start(Guid.NewGuid(), accountId, _time.GetUtcNow(), seed);
+        Save(world);
+        return world;
+    }
+
+    public OverworldSession? FindOverworld(Guid accountId, Guid worldId) =>
+        _vault.Find(accountId, VaultKind.Overworld, worldId) is { } entry ? Load(entry, OverworldSession.Restore) : null;
+
+    public bool DeleteOverworld(Guid accountId, Guid worldId) => _vault.Delete(accountId, VaultKind.Overworld, worldId);
+
+    public void Save(OverworldSession world)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+        _vault.Upsert(world.ToEntry(_time.GetUtcNow()));
+    }
+
+    public HeroSession? CreateHero(Guid accountId, ClassDefinition playerClass, string? name, HeroLook? look = null)
     {
         ArgumentNullException.ThrowIfNull(playerClass);
 
         if (Count(accountId, VaultKind.Hero) >= MaxHeroes)
             return null;
 
-        var hero = HeroSession.Create(Guid.NewGuid(), accountId, playerClass, name, _time.GetUtcNow());
+        var hero = HeroSession.Create(Guid.NewGuid(), accountId, playerClass, name, _time.GetUtcNow(), look);
         Save(hero);
         return hero;
     }
@@ -122,6 +149,15 @@ public sealed class VaultService : IVaultSaver
 
     public WorldSession? PeekWorld(Guid accountId, Guid worldId) =>
         _vault.Find(accountId, VaultKind.World, worldId) is { } entry ? Load(entry, WorldSession.Restore) : null;
+
+    public bool RestyleHero(Guid accountId, Guid heroId, HeroLook look)
+    {
+        if (PeekHero(accountId, heroId) is not { } hero || !hero.Restyle(look))
+            return false;
+
+        Save(hero);
+        return true;
+    }
 
     public bool DeleteHero(Guid accountId, Guid heroId)
     {
@@ -251,6 +287,50 @@ public sealed class VaultService : IVaultSaver
 
             var now = _time.GetUtcNow();
             WriteDeposit(accountId, deposit with { Items = deposit.Items.Where((_, position) => position != index).ToList() }, now);
+            _vault.Upsert(hero.ToEntry(now));
+            return DepositResult.Done;
+        }
+    }
+
+    public DepositResult Stash(HeroSession hero, int entryId)
+    {
+        ArgumentNullException.ThrowIfNull(hero);
+
+        lock (DepositGate(hero.AccountId))
+        {
+            var deposit = ReadDeposit(hero.AccountId);
+
+            if (deposit.Items.Count >= DepositCapacity)
+                return DepositResult.DepositFull;
+
+            if (hero.Player.Withdraw(entryId) is not { } entry)
+                return DepositResult.ItemNotFound;
+
+            var now = _time.GetUtcNow();
+            WriteDeposit(hero.AccountId, deposit with { Items = [.. deposit.Items, new DepositItem(new ItemSnapshot(entry.Item.Id, entry.Item.Element), entry.Quantity)] }, now);
+            _vault.Upsert(hero.ToEntry(now));
+            return DepositResult.Done;
+        }
+    }
+
+    public DepositResult Unstash(HeroSession hero, int index)
+    {
+        ArgumentNullException.ThrowIfNull(hero);
+
+        lock (DepositGate(hero.AccountId))
+        {
+            var deposit = ReadDeposit(hero.AccountId);
+
+            if (index < 0 || index >= deposit.Items.Count)
+                return DepositResult.ItemNotFound;
+
+            var stored = deposit.Items[index];
+
+            if (!hero.Player.Receive(Restore(stored.Item), stored.Quantity))
+                return DepositResult.BackpackFull;
+
+            var now = _time.GetUtcNow();
+            WriteDeposit(hero.AccountId, deposit with { Items = deposit.Items.Where((_, position) => position != index).ToList() }, now);
             _vault.Upsert(hero.ToEntry(now));
             return DepositResult.Done;
         }
@@ -410,7 +490,22 @@ public sealed class VaultService : IVaultSaver
                 save.Played,
                 save.PlaySeconds,
                 player.Equipment.ToDictionary(pair => pair.Key, pair => pair.Value.Item),
-                entry.UpdatedAt);
+                entry.UpdatedAt,
+                save.Look is { IsValid: true } ? save.Look : null);
+        }
+        catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    private static OverworldCard? OverworldCardOf(VaultEntry entry)
+    {
+        try
+        {
+            var save = OverworldSave.FromJson(entry.Data);
+            return new OverworldCard(entry.Id, save.Seed.ToString(System.Globalization.CultureInfo.InvariantCulture), save.PlaySeconds, (save.Visited ?? []).Count,
+                entry.CreatedAt, entry.UpdatedAt);
         }
         catch (Exception error) when (error is InvalidDataException or System.Text.Json.JsonException or ArgumentException)
         {

@@ -27,6 +27,225 @@ export interface LiveWelcome {
   currentSpeed: number
   fixtureRadius: number
   protocol?: number
+  overworld?: LiveOverworld | null
+}
+
+export type OverworldSiteKind = 'Spawn' | 'Campfire' | 'Bed' | 'Merchant' | 'Deposit' | 'PowerStone' | 'Altar' | 'Dungeon' | 'Rift' | 'Shrine'
+
+export type FeatureKind = 'Pond' | 'Ruins' | 'StoneCircle' | 'Camp' | 'Graveyard' | 'Grove'
+
+export interface LiveFeature {
+  kind: FeatureKind
+  name: string
+  x: number
+  y: number
+  radius: number
+  biome: string
+  props: { x: number; y: number }[]
+}
+
+export interface LiveSite {
+  kind: OverworldSiteKind
+  x: number
+  y: number
+}
+
+export interface LiveZone {
+  x: number
+  y: number
+  biome: string
+  level: number
+  landmarks: OverworldSiteKind[]
+}
+
+export interface LiveOverworld {
+  seed: string
+  zoneX: number
+  zoneY: number
+  zonesPerSide: number
+  zoneSize: number
+  level: number
+  biomes: string[]
+  sites: LiveSite[]
+  zones: LiveZone[]
+  volcanoSealed: boolean
+  neighbours?: LiveNeighbour[] | null
+  dungeon?: LiveDungeon | null
+  resources?: string[] | null
+  pieces?: LivePiece[] | null
+  buildRadius?: number
+  buildReach?: number
+  features?: LiveFeature[] | null
+}
+
+export type PieceKind = 'Floor' | 'Wall' | 'Door' | 'Roof' | 'Bed' | 'Chest' | 'Fire' | 'Bench' | 'Locker'
+
+export interface LivePiece {
+  kind: PieceKind
+  x: number
+  y: number
+  rotation: number
+}
+
+export interface LiveCost {
+  itemId: string
+  name: string
+  need: number
+  have: number
+}
+
+export interface LiveRecipe {
+  id: string
+  item: ItemInfo
+  quantity: number
+  costs: LiveCost[]
+  unlocked: boolean
+  requires?: string | null
+  canCraft: boolean
+  station: 'Bench' | 'Fire'
+}
+
+export interface LiveUpgrade {
+  entryId: number
+  item: ItemInfo
+  costs: LiveCost[]
+  canUpgrade: boolean
+}
+
+export interface LiveBench {
+  recipes: LiveRecipe[]
+  upgrades: LiveUpgrade[]
+}
+
+export interface LiveStorage {
+  x: number
+  y: number
+  items: LiveDepositSlot[]
+  capacity: number
+}
+
+export interface LiveBuildOption {
+  kind: PieceKind
+  name: string
+  costs: LiveCost[]
+  canAfford: boolean
+}
+
+export interface LiveDungeon {
+  name: string
+  biome: string
+  floor: number
+  floors: number
+}
+
+export interface LiveAltar {
+  biome: string
+  bossName: string
+  awakened: boolean
+  relicName: string
+  hasRelic: boolean
+  offeringName: string
+  offerings: number
+  have: number
+  bossAwake: boolean
+}
+
+export type HeroPower = 'Swift' | 'MossSkin' | 'WinterHeart' | 'Banner' | 'DesertEye'
+
+export interface LivePower {
+  power: HeroPower
+  name: string
+  description: string
+  trophyName: string
+  unlocked: boolean
+  hasTrophy: boolean
+  chosen: boolean
+}
+
+export interface LiveEntrance {
+  name: string
+  open: boolean
+  requires?: string | null
+}
+
+export interface LivePowerState {
+  power: HeroPower
+  name: string
+  description: string
+  activeSeconds: number
+  readySeconds: number
+}
+
+export interface LiveOverworldResult {
+  ok: boolean
+  message: string
+  hero?: LiveHeroState | null
+}
+
+export interface LiveNeighbour {
+  x: number
+  y: number
+  map: string[]
+  biomes: string[]
+  resources?: string[] | null
+  pieces?: LivePiece[] | null
+  features?: LiveFeature[] | null
+  sites?: LiveSite[] | null
+}
+
+export interface LiveDepositSlot {
+  index: number
+  item: ItemInfo
+  quantity: number
+}
+
+export interface LiveOverworldHero {
+  clock: number
+  daySeconds: number
+  cycleSeconds: number
+  isNight: boolean
+  vision: number
+  light: number
+  spiritSight: boolean
+  atBed: boolean
+  atDeposit: boolean
+  hasBed: boolean
+  sleepsHere: boolean
+  depositCapacity: number
+  deposit?: LiveDepositSlot[] | null
+  altar?: LiveAltar | null
+  stone?: LivePower[] | null
+  entrance?: LiveEntrance | null
+  power?: LivePowerState | null
+  bench?: LiveBench | null
+  fire?: LiveRecipe[] | null
+  chest?: LiveStorage | null
+  build?: LiveBuildOption[] | null
+  fedSeconds?: number
+  hunger?: number
+  chilled?: boolean
+  locker?: LiveStorage | null
+  shrine?: { readyIn: number } | null
+  goals?: LiveGoal[] | null
+}
+
+export interface LiveGoal {
+  id: string
+  title: string
+  hint: string
+  done: boolean
+}
+
+export interface LiveRestResult {
+  rested: boolean
+  slept: boolean
+  message: string
+  hero?: LiveHeroState | null
+}
+
+export interface LiveDepositResult {
+  error?: string | null
+  hero?: LiveHeroState | null
 }
 
 export interface LiveChest {
@@ -63,6 +282,7 @@ export interface LiveHeroState {
   waystone?: WaystoneState | null
   totem?: TotemState | null
   graves: LiveGrave[]
+  overworld?: LiveOverworldHero | null
 }
 
 export interface LiveGrave {
@@ -106,6 +326,7 @@ export interface LiveHero {
   bulwark: boolean
   fury: boolean
   away: boolean
+  look?: string | null
 }
 
 export type AttackStyle = 'Strike' | 'Stab' | 'Sweep' | 'Thrust' | 'Shoot' | 'Cast'
@@ -235,4 +456,5 @@ export interface LiveSnapshot {
   trophies?: TrophyInfo[] | null
   full?: boolean
   gone?: number[] | null
+  pieces?: LivePiece[] | null
 }

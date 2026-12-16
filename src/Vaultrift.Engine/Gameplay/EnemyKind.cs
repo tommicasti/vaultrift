@@ -69,6 +69,8 @@ public sealed record EnemyKind
 
     public IReadOnlyList<BossPhase> Phases { get; init; } = [];
 
+    public bool IsTimid { get; init; }
+
     public bool RidesCurrents => !IsBoss && !IsStationary;
 
     public bool IsFireproof =>

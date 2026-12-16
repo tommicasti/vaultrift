@@ -393,3 +393,54 @@ export function buildRat(): Object3D {
 export function buildRatKing(): Object3D {
   return ratBody({ fur: '#4a3e3a', belly: '#8a7a70', skin: '#c88a8a', eyes: '#ff3a2a', royal: true })
 }
+
+export function buildDeer(): Object3D {
+  const deer = new Group()
+  const coat = '#b4743e'
+  const pale = '#f0dcc0'
+  const hoof = '#3a2a22'
+  const body = place(blob(0.34, coat), 0, 0.78, 0)
+  body.scale.set(0.85, 0.8, 1.55)
+  const belly = place(blob(0.26, pale, 0), 0, 0.66, 0.02)
+  belly.scale.set(0.8, 0.55, 1.4)
+  const neck = new Mesh(new CylinderGeometry(0.1, 0.14, 0.42, 7), material(coat))
+  neck.rotation.x = -0.55
+  const head = place(blob(0.15, coat), 0, 1.28, 0.62)
+  head.scale.set(0.85, 0.85, 1.25)
+  const muzzle = place(blob(0.08, pale, 0), 0, 1.22, 0.8)
+  const nose = place(blob(0.035, '#2a2020', 0), 0, 1.24, 0.87)
+  const tail = place(blob(0.08, pale, 0), 0, 0.92, -0.52)
+  tail.name = 'tail'
+  tail.userData.sway = true
+  deer.add(body, belly, place(neck, 0, 1.06, 0.44), head, muzzle, nose, tail)
+
+  for (const side of [1, -1]) {
+    const ear = place(new Mesh(new ConeGeometry(0.06, 0.18, 6), material(coat)), 0.11 * side, 1.4, 0.56)
+    ear.rotation.set(0.2, 0, side * 0.9)
+    const pupil = place(eye(0.035), 0.09 * side, 1.33, 0.72)
+    pupil.rotation.y = side * 0.5
+    deer.add(ear, pupil)
+
+    const antler = new Group()
+    antler.position.set(0.06 * side, 1.42, 0.6)
+    const beam = rod(0.32, 0.022, '#e8d8b8')
+    beam.rotation.set(0, side > 0 ? -1.3 : Math.PI + 1.3, 1.1)
+    const tine = place(rod(0.14, 0.016, '#e8d8b8'), 0.04 * side, 0.16, 0)
+    tine.rotation.set(0, side > 0 ? -0.6 : Math.PI + 0.6, 1.2)
+    antler.add(beam, tine)
+    deer.add(antler)
+
+    for (const z of [0.32, -0.32]) {
+      const shin = place(new Mesh(new CylinderGeometry(0.035, 0.05, 0.62, 6), material(coat)), 0.16 * side, 0.33, z)
+      const foot = place(new Mesh(new CylinderGeometry(0.045, 0.045, 0.06, 6), material(hoof)), 0.16 * side, 0.03, z)
+      deer.add(shin, foot)
+    }
+
+    for (let spot = 0; spot < 3; spot++) {
+      const dot = place(blob(0.035, pale, 0), 0.16 * side, 0.9 - spot * 0.04, -0.15 + spot * 0.16)
+      deer.add(dot)
+    }
+  }
+
+  return deer
+}

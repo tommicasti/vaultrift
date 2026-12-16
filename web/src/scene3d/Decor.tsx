@@ -1,106 +1,37 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { Color, InstancedMesh, type Material, MeshStandardMaterial, Object3D } from 'three'
+import { BoxGeometry, type BufferGeometry, ConeGeometry, CylinderGeometry, IcosahedronGeometry, InstancedMesh, MeshToonMaterial, Object3D, OctahedronGeometry } from 'three'
 import { useKit, type KitPiece } from './kit'
+import { PaintedChunks } from './Painted'
+import { outlineMaterial, paintedMaterial, toonRamp } from './paintedMaterials'
+import {
+  type Part,
+  type DecorType,
+  prop,
+  toadstool,
+  cactus,
+  sandstone,
+  snowdrift,
+  iceSpike,
+  reeds,
+  lily,
+  magmaRock,
+  brokenColumn,
+  crystalCluster,
+  glowShroom,
+  cloud,
+  riftShard,
+  cobweb,
+  skull,
+  armorStand,
+  obsidian,
+  rubble,
+  tinyShrooms,
+  skyCrystal,
+  voidOrb,
+  type Spot,
+  hash,
+} from './decorParts'
 import { cell, modelUrls } from './models'
-
-type PartShape = 'cone' | 'cylinder' | 'sphere' | 'box' | 'octa'
-
-interface Part {
-  shape: PartShape
-  color: string
-  at: [number, number, number]
-  size: [number, number, number]
-  glow?: boolean
-}
-
-interface KitProp {
-  kit: string
-  scale: number
-  depth: number
-  faceWall?: boolean
-  tint?: string
-}
-
-type DecorType = Part[] | KitProp
-
-const propScale = 1.3
-
-function prop(kit: string, scale: number, depth: number, faceWall = false, tint?: string): KitProp {
-  return { kit, scale: scale * propScale, depth, faceWall, tint }
-}
-
-const toadstool: DecorType = [
-  { shape: 'cylinder', color: '#efe6d0', at: [0, 0.2, 0], size: [0.09, 0.4, 0.09] },
-  { shape: 'sphere', color: '#d8402a', at: [0, 0.42, 0], size: [0.3, 0.16, 0.3] },
-]
-const cactus: DecorType = [
-  { shape: 'cylinder', color: '#4a8a4a', at: [0, 0.7, 0], size: [0.22, 1.4, 0.22] },
-  { shape: 'cylinder', color: '#4a8a4a', at: [0.26, 0.75, 0], size: [0.12, 0.5, 0.12] },
-  { shape: 'cylinder', color: '#4a8a4a', at: [-0.24, 0.95, 0], size: [0.11, 0.45, 0.11] },
-]
-const sandstone: DecorType = [{ shape: 'sphere', color: '#d8b47a', at: [0, 0.12, 0], size: [0.5, 0.25, 0.4] }]
-const snowdrift: DecorType = [{ shape: 'sphere', color: '#f4f8ff', at: [0, 0.05, 0], size: [0.7, 0.3, 0.5] }]
-const iceSpike: DecorType = [
-  { shape: 'cone', color: '#a8dcff', at: [0, 0.45, 0], size: [0.18, 0.9, 0.18], glow: true },
-  { shape: 'cone', color: '#c8ecff', at: [0.2, 0.3, 0.1], size: [0.12, 0.6, 0.12] },
-]
-const reeds: DecorType = [
-  { shape: 'cone', color: '#3a5a2a', at: [0, 0.5, 0], size: [0.06, 1, 0.06] },
-  { shape: 'cone', color: '#4a6a2a', at: [0.14, 0.4, 0.06], size: [0.05, 0.8, 0.05] },
-  { shape: 'cylinder', color: '#6a4a2a', at: [0, 0.95, 0], size: [0.06, 0.18, 0.06] },
-]
-const lily: DecorType = [{ shape: 'sphere', color: '#4a7a3a', at: [0, 0.04, 0], size: [0.5, 0.08, 0.5] }]
-const magmaRock: DecorType = [
-  { shape: 'octa', color: '#3a2a28', at: [0, 0.25, 0], size: [0.4, 0.3, 0.35] },
-  { shape: 'octa', color: '#ff6a1a', at: [0.15, 0.4, 0.1], size: [0.1, 0.1, 0.1], glow: true },
-]
-const brokenColumn: DecorType = [
-  { shape: 'cylinder', color: '#a8b0b0', at: [0, 0.35, 0], size: [0.3, 0.7, 0.3] },
-  { shape: 'sphere', color: '#5a8a4a', at: [0.1, 0.72, 0], size: [0.3, 0.12, 0.3] },
-]
-const crystalCluster: DecorType = [
-  { shape: 'octa', color: '#7ae8ff', at: [0, 0.45, 0], size: [0.18, 0.5, 0.18], glow: true },
-  { shape: 'octa', color: '#9af0ff', at: [0.2, 0.3, 0.05], size: [0.12, 0.32, 0.12], glow: true },
-]
-const glowShroom: DecorType = [
-  { shape: 'cylinder', color: '#e8e0f0', at: [0, 0.45, 0], size: [0.14, 0.9, 0.14] },
-  { shape: 'sphere', color: '#b06aff', at: [0, 0.92, 0], size: [0.55, 0.25, 0.55], glow: true },
-]
-const cloud: DecorType = [
-  { shape: 'sphere', color: '#ffffff', at: [0, 0.3, 0], size: [0.4, 0.3, 0.35] },
-  { shape: 'sphere', color: '#f4f8ff', at: [0.32, 0.24, 0.05], size: [0.3, 0.24, 0.28] },
-  { shape: 'sphere', color: '#f4f8ff', at: [-0.3, 0.22, -0.04], size: [0.28, 0.22, 0.26] },
-]
-const riftShard: DecorType = [
-  { shape: 'octa', color: '#b06aff', at: [0, 0.7, 0], size: [0.2, 0.6, 0.2], glow: true },
-  { shape: 'octa', color: '#7a3aff', at: [0.25, 0.3, 0.1], size: [0.1, 0.25, 0.1], glow: true },
-]
-
-const cobweb: DecorType = [{ shape: 'octa', color: '#e8e8f0', at: [0, 1.6, 0], size: [0.5, 0.5, 0.04] }]
-const skull: DecorType = [
-  { shape: 'sphere', color: '#ece4d0', at: [0, 0.16, 0], size: [0.2, 0.18, 0.22] },
-  { shape: 'box', color: '#ece4d0', at: [0, 0.06, 0.1], size: [0.16, 0.08, 0.1] },
-]
-const armorStand: DecorType = [
-  { shape: 'cylinder', color: '#5a4a3a', at: [0, 0.5, 0], size: [0.05, 1, 0.05] },
-  { shape: 'sphere', color: '#a8acb4', at: [0, 1.05, 0], size: [0.3, 0.32, 0.22] },
-  { shape: 'sphere', color: '#a8acb4', at: [0, 1.42, 0], size: [0.14, 0.14, 0.14] },
-]
-const obsidian: DecorType = [
-  { shape: 'cone', color: '#1a1420', at: [0, 0.45, 0], size: [0.2, 0.9, 0.2] },
-  { shape: 'cone', color: '#2a1a28', at: [0.2, 0.3, 0.1], size: [0.14, 0.6, 0.14] },
-]
-const rubble: DecorType = [
-  { shape: 'octa', color: '#8a9090', at: [0, 0.12, 0], size: [0.25, 0.18, 0.22] },
-  { shape: 'octa', color: '#7a8080', at: [0.28, 0.08, 0.12], size: [0.16, 0.12, 0.15] },
-]
-const tinyShrooms: DecorType = [
-  { shape: 'sphere', color: '#7ae0ff', at: [0, 0.18, 0], size: [0.16, 0.08, 0.16], glow: true },
-  { shape: 'sphere', color: '#ff8ae0', at: [0.2, 0.12, 0.1], size: [0.12, 0.06, 0.12], glow: true },
-  { shape: 'cylinder', color: '#efe6d0', at: [0, 0.08, 0], size: [0.03, 0.16, 0.03] },
-]
-const skyCrystal: DecorType = [{ shape: 'octa', color: '#bfe8ff', at: [0, 1.4, 0], size: [0.18, 0.32, 0.18], glow: true }]
-const voidOrb: DecorType = [{ shape: 'sphere', color: '#2a0a4a', at: [0, 1.2, 0], size: [0.28, 0.28, 0.28] }]
 
 const biomeDecor: Record<string, DecorType[]> = {
   crypt: [
@@ -147,12 +78,6 @@ interface DecorProps {
   blocked: ReadonlySet<string>
 }
 
-interface Spot {
-  x: number
-  z: number
-  rotation: number
-  scale: number
-}
 
 const sides = [
   [0, -1],
@@ -161,11 +86,6 @@ const sides = [
   [1, 0],
 ]
 
-function hash(x: number, y: number, salt: number): number {
-  let value = (x * 73856093) ^ (y * 19349663) ^ (salt * 83492791)
-  value = Math.imul(value ^ (value >>> 13), 1274126177)
-  return ((value ^ (value >>> 16)) >>> 0) / 4294967295
-}
 
 export function Decor({ map, biome, blocked }: DecorProps) {
   const types = biomeDecor[biome ?? ''] ?? biomeDecor.crypt
@@ -220,26 +140,61 @@ export function Decor({ map, biome, blocked }: DecorProps) {
 const dummy = new Object3D()
 const anchor = new Object3D()
 
-function PartInstances({ part, spots }: { part: Part; spots: Spot[] }) {
+const shapes: Record<Part['shape'], BufferGeometry> = {
+  cone: new ConeGeometry(1, 1, 8),
+  cylinder: new CylinderGeometry(1, 1, 1, 10),
+  sphere: new IcosahedronGeometry(1, 2),
+  box: new BoxGeometry(1, 1, 1),
+  octa: new OctahedronGeometry(1, 0),
+}
+
+const toonParts = new Map<string, MeshToonMaterial>()
+
+function toonPart(part: Part): MeshToonMaterial {
+  const key = `${part.color}:${part.glow ? 1 : 0}`
+  const known = toonParts.get(key)
+  if (known) return known
+  const material = new MeshToonMaterial({ color: part.color, gradientMap: toonRamp(), emissive: part.glow ? part.color : '#000000', emissiveIntensity: part.glow ? 0.9 : 0 })
+  toonParts.set(key, material)
+  return material
+}
+
+export function PartInstances({ part, spots, painted = false }: { part: Part; spots: Spot[]; painted?: boolean }) {
+  if (painted) return <PaintedPart part={part} spots={spots} />
+  return <PlainPart part={part} spots={spots} />
+}
+
+function PaintedPart({ part, spots }: { part: Part; spots: Spot[] }) {
+  const offset = useMemo(() => {
+    dummy.position.set(...part.at)
+    dummy.rotation.set(0, 0, 0)
+    dummy.scale.set(...part.size)
+    dummy.updateMatrix()
+    return dummy.matrix.clone()
+  }, [part])
+  return <PaintedChunks geometry={shapes[part.shape]} material={toonPart(part)} line={part.glow ? null : outlineMaterial(0.06)} spots={spots} offset={offset} />
+}
+
+function PlainPart({ part, spots }: { part: Part; spots: Spot[] }) {
   const ref = useRef<InstancedMesh>(null)
 
   useLayoutEffect(() => {
     const mesh = ref.current
-    if (!mesh) return
-
-    spots.forEach((spot, index) => {
-      anchor.position.set(spot.x, 0, spot.z)
-      anchor.rotation.set(0, spot.rotation, 0)
-      anchor.scale.setScalar(spot.scale)
-      anchor.updateMatrix()
-      dummy.position.set(...part.at)
-      dummy.rotation.set(0, 0, 0)
-      dummy.scale.set(...part.size)
-      dummy.updateMatrix()
-      mesh.setMatrixAt(index, anchor.matrix.clone().multiply(dummy.matrix))
-    })
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.computeBoundingSphere()
+    if (mesh) {
+      spots.forEach((spot, index) => {
+        anchor.position.set(spot.x, 0, spot.z)
+        anchor.rotation.set(0, spot.rotation, 0)
+        anchor.scale.setScalar(spot.scale)
+        anchor.updateMatrix()
+        dummy.position.set(...part.at)
+        dummy.rotation.set(0, 0, 0)
+        dummy.scale.set(...part.size)
+        dummy.updateMatrix()
+        mesh.setMatrixAt(index, anchor.matrix.clone().multiply(dummy.matrix))
+      })
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
+    }
   }, [spots, part])
 
   if (spots.length === 0) return null
@@ -262,9 +217,9 @@ function PartInstances({ part, spots }: { part: Part; spots: Spot[] }) {
   )
 }
 
-function KitInstances({ piece, tint, spots }: { piece: KitPiece; tint?: string; spots: Spot[] }) {
+export function KitInstances({ piece, tint, spots }: { piece: KitPiece; tint?: string; spots: Spot[] }) {
   const ref = useRef<InstancedMesh>(null)
-  const material = useMemo(() => tinted(piece.material, tint), [piece.material, tint])
+  const material = useMemo(() => paintedMaterial(piece.material, tint), [piece.material, tint])
 
   useLayoutEffect(() => {
     const mesh = ref.current
@@ -286,9 +241,3 @@ function KitInstances({ piece, tint, spots }: { piece: KitPiece; tint?: string; 
   return <instancedMesh key={spots.length} ref={ref} args={[piece.geometry, material, spots.length]} castShadow receiveShadow />
 }
 
-function tinted(material: Material, tint: string | undefined): Material {
-  if (!tint || !(material instanceof MeshStandardMaterial)) return material
-  const copy = material.clone()
-  copy.color = new Color(tint)
-  return copy
-}

@@ -18,6 +18,8 @@ public static class BestiaryCatalog
     [
         new("rat", "Rat", new Stats(maxHealth: 6, attack: 3, defense: 0, evasion: 5),
             weakness: Element.Fire),
+        new("deer", "Deer", new Stats(maxHealth: 10, attack: 0, defense: 0, evasion: 10), Speed.Fast) { IsTimid = true },
+        new("sand-crab", "Sand Crab", new Stats(maxHealth: 8, attack: 0, defense: 2), Speed.Normal) { IsTimid = true },
         new("bat", "Bat", new Stats(maxHealth: 5, attack: 3, defense: 0, evasion: 20), Speed.Fast,
             weakness: Element.Lightning, resistance: Element.Wind, attackElement: Element.Wind),
         new("spider", "Spider", new Stats(maxHealth: 9, attack: 4, defense: 1, evasion: 5),

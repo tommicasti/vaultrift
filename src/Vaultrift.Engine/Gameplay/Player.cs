@@ -625,6 +625,7 @@ public sealed partial class Player : Creature
             EquipmentKind.Cloak => EquipmentSlot.Cloak,
             EquipmentKind.ClassMod => EquipmentSlot.ClassMod,
             EquipmentKind.Necklace => EquipmentSlot.Neck,
+            EquipmentKind.Lantern => EquipmentSlot.Belt,
             _ => throw new ArgumentOutOfRangeException(nameof(equipment), gear.Kind, "Unknown equipment kind.")
         },
         _ => throw new ArgumentOutOfRangeException(nameof(equipment), equipment.GetType().Name, "Unknown equipment.")

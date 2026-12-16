@@ -713,6 +713,12 @@
   height: 100%;
 }
 
+.item-icon > .item-model {
+  object-fit: contain;
+  transform: scale(1.18);
+  image-rendering: auto;
+}
+
 .item-icon > .element-badge {
   position: absolute;
   right: -15%;
@@ -1494,7 +1500,7 @@
   }
 
   .equipment-slots {
-    grid-template-columns: repeat(10, minmax(0, 1fr));
+    grid-template-columns: repeat(11, minmax(0, 1fr));
   }
 
   .equipment-slots .slot-classmod {

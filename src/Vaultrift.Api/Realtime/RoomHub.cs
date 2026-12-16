@@ -6,6 +6,7 @@ using Vaultrift.Api.Turns;
 using Vaultrift.Engine.Gameplay;
 using Vaultrift.Engine.Items;
 using Vaultrift.Engine.Realtime;
+using Vaultrift.Infrastructure.Overworld;
 using Vaultrift.Infrastructure.Realtime;
 using Vaultrift.Infrastructure.Vault;
 
@@ -15,7 +16,7 @@ namespace Vaultrift.Api.Realtime;
 public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService vault, TimeProvider time) : Hub
 {
     public const string HostLeftMessage = "The host left: the world closed.";
-    public const int Protocol = 3;
+    public const int Protocol = 6;
 
     public async Task<LiveWelcome> Create(Guid heroId, Guid worldId, bool shared)
     {
@@ -50,6 +51,80 @@ public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService
 
         return room.Enter(Context.ConnectionId, hero, time.GetUtcNow())!;
     }
+
+    public async Task<LiveWelcome> CreateOverworld(Guid heroId, Guid worldId, bool shared)
+    {
+        var accountId = AccountId();
+        turns.Release(heroId);
+        var hero = vault.FindHero(accountId, heroId) ?? throw new HubException("That hero no longer exists.");
+        var world = vault.FindOverworld(accountId, worldId) ?? throw new HubException("That world no longer exists.");
+
+        await NotifyClosed(rooms.Leave(Context.ConnectionId));
+        Claim(hero);
+
+        var (opening, room) = rooms.CreateOverworld(Context.ConnectionId, world, shared, time.GetUtcNow());
+
+        if (room is null)
+        {
+            rooms.Release(Context.ConnectionId);
+            throw new HubException(opening == RoomOpening.WorldBusy
+                ? "That world is already open."
+                : "Too many worlds are open right now. Try again in a few minutes.");
+        }
+
+        return room.Enter(Context.ConnectionId, hero, time.GetUtcNow())!;
+    }
+
+    public LiveRestResponse Rest() =>
+        OverworldRoom().Rest(Context.ConnectionId);
+
+    public LiveOverworldResponse Summon() =>
+        OverworldRoom().Summon(Context.ConnectionId);
+
+    public LiveOverworldResponse ChoosePower(HeroBoon power) =>
+        OverworldRoom().ChoosePower(Context.ConnectionId, power);
+
+    public LiveOverworldResponse UsePower() =>
+        OverworldRoom().UsePower(Context.ConnectionId);
+
+    public LiveOverworldResponse EnterDungeon() =>
+        OverworldRoom().EnterDungeon(Context.ConnectionId);
+
+    public LiveOverworldResponse Build(PieceKind kind, int x, int y, int rotation) =>
+        OverworldRoom().Build(Context.ConnectionId, kind, x, y, rotation);
+
+    public LiveOverworldResponse Dismantle(int x, int y) =>
+        OverworldRoom().Dismantle(Context.ConnectionId, x, y);
+
+    public LiveOverworldResponse Craft(string recipeId) =>
+        OverworldRoom().Craft(Context.ConnectionId, recipeId);
+
+    public LiveOverworldResponse Upgrade(int entryId) =>
+        OverworldRoom().Upgrade(Context.ConnectionId, entryId);
+
+    public LiveOverworldResponse Eat(int entryId) =>
+        OverworldRoom().Eat(Context.ConnectionId, entryId);
+
+    public LiveOverworldResponse StoreChest(int entryId) =>
+        OverworldRoom().StoreChest(Context.ConnectionId, entryId);
+
+    public LiveOverworldResponse TakeChest(int index) =>
+        OverworldRoom().TakeChest(Context.ConnectionId, index);
+
+    public LiveOverworldResponse Pray() =>
+        OverworldRoom().Pray(Context.ConnectionId);
+
+    public LiveOverworldResponse StoreLocker(int entryId) =>
+        OverworldRoom().StoreLocker(Context.ConnectionId, entryId);
+
+    public LiveOverworldResponse TakeLocker(int index) =>
+        OverworldRoom().TakeLocker(Context.ConnectionId, index);
+
+    public LiveDepositResponse Stash(int entryId) =>
+        OverworldRoom().Stash(Context.ConnectionId, entryId);
+
+    public LiveDepositResponse Unstash(int index) =>
+        OverworldRoom().Unstash(Context.ConnectionId, index);
 
     public async Task<LiveWelcome> Join(string code, Guid heroId)
     {
@@ -162,7 +237,10 @@ public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService
     private LiveActionResponse Act(Func<LiveAct, TurnResult> action) =>
         CurrentRoom().Act(Context.ConnectionId, action, time.GetUtcNow()) ?? throw new HubException("You are not in a world.");
 
-    private Room CurrentRoom() => rooms.RoomOf(Context.ConnectionId) ?? throw new HubException("You are not in a world.");
+    private OverworldRoom OverworldRoom() =>
+        CurrentRoom() as OverworldRoom ?? throw new HubException("That only works in the open world.");
+
+    private ILiveRoom CurrentRoom() => rooms.RoomOf(Context.ConnectionId) ?? throw new HubException("You are not in a world.");
 
     private Guid AccountId() =>
         Context.User?.AccountId() ?? throw new HubException("Sign in to play.");

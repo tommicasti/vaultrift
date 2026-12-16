@@ -77,7 +77,7 @@ public static class LiveArena
         {
             var tile = floor.Start.Move(direction);
 
-            if (floor.Map.GetTile(tile) == TileType.Floor && tile != floor.Stairs && floor.Merchant?.Position != tile &&
+            if (floor.Map.IsInside(tile) && floor.Map.GetTile(tile) == TileType.Floor && tile != floor.Stairs && floor.Merchant?.Position != tile &&
                 (floor.Chests ?? []).All(chest => chest.Position != tile) && floor.Items.All(item => item.Position != tile) &&
                 floor.Enemies.All(enemy => enemy.Position != tile))
                 return tile;
@@ -100,7 +100,7 @@ public static class LiveArena
         {
             var (tile, steps) = queue.Dequeue();
 
-            if (steps >= minimumDistance && floor.Map.GetTile(tile) == TileType.Floor && !taken.Contains(tile))
+            if (steps >= minimumDistance && floor.Map.IsInside(tile) && floor.Map.GetTile(tile) == TileType.Floor && !taken.Contains(tile))
                 return tile;
 
             foreach (var direction in new[] { Direction.Up, Direction.Right, Direction.Down, Direction.Left })
@@ -125,7 +125,9 @@ public static class LiveArena
         ArgumentNullException.ThrowIfNull(floor);
         ArgumentNullException.ThrowIfNull(hero);
 
-        return floor.AddHero(heroId, hero.Player, hero.Id);
+        var live = floor.AddHero(heroId, hero.Player, hero.Id);
+        live.Look = hero.Look?.Code;
+        return live;
     }
 
     public static JoinRefusal? Refusal(WorldSession world, bool shared)

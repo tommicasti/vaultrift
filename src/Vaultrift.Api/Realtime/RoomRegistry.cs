@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using Vaultrift.Infrastructure.Accounts;
+using Vaultrift.Infrastructure.Overworld;
 using Vaultrift.Infrastructure.Persistence;
 using Vaultrift.Infrastructure.Vault;
 
@@ -13,20 +14,24 @@ public enum RoomOpening
     WorldBusy
 }
 
-public sealed class RoomRegistry(int maxRooms, IVaultSaver store, Func<Guid, LiveFeats, IReadOnlyList<TrophyDefinition>>? trophies = null)
+public sealed class RoomRegistry(
+    int maxRooms,
+    IVaultSaver store,
+    Func<Guid, LiveFeats, IReadOnlyList<TrophyDefinition>>? trophies = null,
+    IOverworldSaver? overworlds = null)
 {
     public const int DefaultMaxRooms = 12;
     public const int CodeLength = 6;
 
-    private readonly ConcurrentDictionary<string, Room> _rooms = new();
-    private readonly ConcurrentDictionary<string, Room> _byConnection = new();
+    private readonly ConcurrentDictionary<string, ILiveRoom> _rooms = new();
+    private readonly ConcurrentDictionary<string, ILiveRoom> _byConnection = new();
     private readonly ConcurrentDictionary<Guid, string> _heroes = new();
     private readonly ConcurrentDictionary<string, Guid> _heroByConnection = new();
     private readonly Lock _changing = new();
 
     public int Count => _rooms.Count;
 
-    public IReadOnlyList<Room> All => _rooms.Values.ToList();
+    public IReadOnlyList<ILiveRoom> All => _rooms.Values.ToList();
 
     public (RoomOpening Result, Room? Room) Create(string connectionId, WorldSession world, bool isShared, DateTimeOffset now)
     {
@@ -50,12 +55,36 @@ public sealed class RoomRegistry(int maxRooms, IVaultSaver store, Func<Guid, Liv
         }
     }
 
+    public (RoomOpening Result, OverworldRoom? Room) CreateOverworld(string connectionId, OverworldSession world, bool isShared, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(world);
+
+        var saver = overworlds ?? store as IOverworldSaver ?? throw new InvalidOperationException("Open worlds need a saver.");
+
+        lock (_changing)
+        {
+            Leave(connectionId);
+
+            if (_rooms.Values.Any(room => room.WorldId == world.Id))
+                return (RoomOpening.WorldBusy, null);
+
+            if (_rooms.Count >= maxRooms)
+                return (RoomOpening.Full, null);
+
+            var code = NewCode();
+            var room = new OverworldRoom(code, connectionId, world, isShared, store, saver, now, trophies);
+            _rooms[code] = room;
+            _byConnection[connectionId] = room;
+            return (RoomOpening.Opened, room);
+        }
+    }
+
     public bool IsWorldOpen(Guid worldId) => _rooms.Values.Any(room => room.WorldId == worldId);
 
-    public Room? Find(string code) =>
+    public ILiveRoom? Find(string code) =>
         Normalize(code) is { } normalized ? _rooms.GetValueOrDefault(normalized) : null;
 
-    public Room? RoomOf(string connectionId) => _byConnection.GetValueOrDefault(connectionId);
+    public ILiveRoom? RoomOf(string connectionId) => _byConnection.GetValueOrDefault(connectionId);
 
     public bool IsInWorld(Guid heroId) => _heroes.ContainsKey(heroId);
 
@@ -82,7 +111,7 @@ public sealed class RoomRegistry(int maxRooms, IVaultSaver store, Func<Guid, Liv
         }
     }
 
-    public void Track(string connectionId, Room room)
+    public void Track(string connectionId, ILiveRoom room)
     {
         lock (_changing)
         {
@@ -181,7 +210,7 @@ public sealed class RoomRegistry(int maxRooms, IVaultSaver store, Func<Guid, Liv
         }
     }
 
-    public IReadOnlyList<string> Close(Room room)
+    public IReadOnlyList<string> Close(ILiveRoom room)
     {
         lock (_changing)
         {

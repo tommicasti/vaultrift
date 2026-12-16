@@ -15,6 +15,8 @@ export interface HomeBackdropProps {
   biome: string
   classId: string
   gear: readonly Pick<EquippedItem, 'slot' | 'item'>[]
+  look?: string | null
+  closeUp?: boolean
 }
 
 const room = ['#########', '#.......#', '#.......#', '#.......#', '#.......#', '#.......#', '#########']
@@ -43,7 +45,7 @@ export default function HomeBackdrop(props: HomeBackdropProps) {
   )
 }
 
-function Hideout({ biome, classId, gear }: HomeBackdropProps) {
+function Hideout({ biome, classId, gear, look: heroLook, closeUp = false }: HomeBackdropProps) {
   const kit = useKit(modelUrls.dungeon)
   const look = biomeLook(biome)
   const worn = useMemo(() => heroGear(gear), [gear])
@@ -53,28 +55,46 @@ function Hideout({ biome, classId, gear }: HomeBackdropProps) {
       <color attach="background" args={[look.fog]} />
       <fog attach="fog" args={[look.fog, 18, 46]} />
       <hemisphereLight args={[look.ambient, '#000000', 0.45]} />
-      <SlowCamera />
+      <SlowCamera closeUp={closeUp} />
       <DungeonMap map={room} focusY={room.length + 2} biome={biome} kit={kit} blocked={camp} propDensity={homeDensity} />
       <Weather biome={biome} x={fire.x} y={fire.y} lit={everywhere} />
       <Tent x={tent.x * cell} z={tent.y * cell} biome={biome} />
       <Decor map={room} biome={biome} blocked={clear} />
       <Campfire x={fire.x * cell} z={fire.y * cell} />
       <Log x={seat.x * cell - Math.sin(facingFire) * 0.15} z={seat.y * cell - Math.cos(facingFire) * 0.15} angle={facingFire} />
-      <SeatedHero classId={classId} mainHand={worn.mainHandModel} offHand={worn.offHandModel} outfit={worn.outfit} />
+      <SeatedHero classId={classId} mainHand={worn.mainHandModel} offHand={worn.offHandModel} outfit={worn.outfit} look={heroLook} />
     </>
   )
 }
 
-function SlowCamera() {
-  const { camera, size } = useThree()
+const face = new Vector3(seat.x * cell, 1.55, seat.y * cell)
+const wide = { position: new Vector3(), target: new Vector3() }
+const near = { position: new Vector3(), target: new Vector3() }
+const shot = { position: new Vector3(), target: new Vector3() }
 
-  useFrame(({ clock }) => {
+function SlowCamera({ closeUp }: { closeUp: boolean }) {
+  const { camera, size } = useThree()
+  const blend = useRef(closeUp ? 1 : 0)
+
+  useFrame(({ clock }, delta) => {
     const t = clock.elapsedTime
     const portrait = Math.min(2.3, Math.max(1, 1.2 / (size.width / Math.max(1, size.height))))
     const angle = 0.32 + Math.sin(t * 0.07) * 0.1
     const distance = 10.5 * portrait
-    camera.position.set(focus.x + Math.sin(angle) * distance, 5.2 + Math.sin(t * 0.11) * 0.25, focus.z + Math.cos(angle) * distance)
-    camera.lookAt(focus.x - (portrait - 1) * 1.2, focus.y - (portrait - 1) * 0.8, focus.z)
+    wide.position.set(focus.x + Math.sin(angle) * distance, 5.2 + Math.sin(t * 0.11) * 0.25, focus.z + Math.cos(angle) * distance)
+    wide.target.set(focus.x - (portrait - 1) * 1.2, focus.y - (portrait - 1) * 0.8, focus.z)
+
+    const facing = facingFire + Math.sin(t * 0.25) * 0.35
+    const shift = size.width > 760 ? 1.1 : 0
+    const reach = 5.4 * Math.min(1.6, portrait)
+    near.position.set(face.x + Math.sin(facing) * reach + Math.cos(facing) * shift, face.y + 0.9, face.z + Math.cos(facing) * reach - Math.sin(facing) * shift)
+    near.target.set(face.x + Math.cos(facing) * shift, face.y - (size.width > 760 ? 0.1 : 1.1), face.z - Math.sin(facing) * shift)
+
+    blend.current += ((closeUp ? 1 : 0) - blend.current) * Math.min(1, delta * 3)
+    shot.position.lerpVectors(wide.position, near.position, blend.current)
+    shot.target.lerpVectors(wide.target, near.target, blend.current)
+    camera.position.copy(shot.position)
+    camera.lookAt(shot.target)
   })
 
   return null
@@ -85,6 +105,7 @@ interface SeatedHeroProps {
   mainHand?: string
   offHand?: string
   outfit: ReturnType<typeof heroGear>['outfit']
+  look?: string | null
 }
 
 const sitDrop = 0.08
@@ -99,7 +120,7 @@ function bend(bone: Object3D | undefined, by: number) {
   bone.rotation.x = (restPose.get(bone) ?? 0) + by
 }
 
-function SeatedHero({ classId, mainHand, offHand, outfit }: SeatedHeroProps) {
+function SeatedHero({ classId, mainHand, offHand, outfit, look }: SeatedHeroProps) {
   const posed = useCallback((body: Object3D) => {
     body.position.y = -sitDrop
     for (const side of ['l', 'r']) {
@@ -118,6 +139,7 @@ function SeatedHero({ classId, mainHand, offHand, outfit }: SeatedHeroProps) {
       mainHand={mainHand}
       offHand={offHand}
       outfit={outfit}
+      look={look}
       posed={posed}
     />
   )

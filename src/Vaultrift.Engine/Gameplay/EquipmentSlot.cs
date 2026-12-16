@@ -11,5 +11,6 @@ public enum EquipmentSlot
     Ring2,
     Cloak,
     ClassMod,
-    Neck
+    Neck,
+    Belt
 }

@@ -10,6 +10,22 @@ interface TravelScreenProps {
 }
 
 export function TravelScreen({ waystone, currentFloor, disabled, onTravel, onClose }: TravelScreenProps) {
+  if (waystone.destinations.length > 0 && waystone.destinations.every(destination => destination.floor === 0))
+    return (
+      <div className="overlay" role="dialog" aria-modal="true" aria-label="Way out">
+        <section className="victory-screen travel-screen">
+          <h2>Way out</h2>
+          <p className="label">Climb back to the surface, next to the dungeon entrance. The dungeon stays as it is only while someone is inside.</p>
+          <div className="victory-actions">
+            <button className="primary" disabled={disabled || !waystone.isNearby} onClick={() => onTravel(0)}>
+              Back to the surface
+            </button>
+            <button onClick={onClose}>Close</button>
+          </div>
+        </section>
+      </div>
+    )
+
   return (
     <div className="overlay" role="dialog" aria-modal="true" aria-label="Waystone">
       <section className="victory-screen travel-screen">

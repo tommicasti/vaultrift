@@ -1,6 +1,6 @@
 import type { Object3D } from 'three'
 import type { ItemCategory, ItemInfo, Rarity } from '../api/types'
-import { buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
+import { buildDeer, buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
 import animationsUrl from '../assets/models/animations.glb?url'
 import dungeonUrl from '../assets/models/dungeon.glb?url'
 import berserkerUrl from '../assets/models/hero-berserker.glb?url'
@@ -128,6 +128,7 @@ const skeletonLooks: Record<string, [SkeletonBody, string, number, string?, stri
 const builtLooks: Record<string, [() => Object3D, number]> = {
   spider: [buildSpider, 2.1],
   rat: [buildRat, 1.9],
+  deer: [buildDeer, 2.2],
   'rat-king': [buildRatKing, 5.2],
   'spider-queen': [buildSpiderQueen, 4.4],
   'dune-scorpion': [buildScorpion, 4.4],
@@ -148,6 +149,7 @@ const creatureLooks: Record<string, [string, number, string?, boolean?]> = {
   ghost: ['ghost-skull', 2.3],
   cyclops: ['cute-cyclops', 3],
   crab: ['cute-crab', 2.1],
+  'sand-crab': ['cute-crab', 1.5, '#f0b878'],
   sporeling: ['mushnub', 1.6],
   drakeling: ['dragon', 1.9],
   salamander: ['dino', 2.2, '#ff8a5a'],

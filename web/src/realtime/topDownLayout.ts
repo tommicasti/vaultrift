@@ -1,4 +1,5 @@
 import { clearLine, revealedTiles, visibleTiles, type Visibility } from '../scene3d/vision'
+import { tileAt } from './prediction'
 
 export const playTile = 40
 export const exploreRadius = 7
@@ -19,8 +20,8 @@ export interface Vision {
   sight: Visibility
 }
 
-export function sightFrom(map: string[], x: number, y: number, radius = exploreRadius): Visibility {
-  return visibleTiles(map, Math.round(x), Math.round(y), radius)
+export function sightFrom(map: string[], x: number, y: number, radius = exploreRadius, outdoor = false): Visibility {
+  return visibleTiles(map, Math.round(x), Math.round(y), radius, outdoor, outdoor ? (tx, ty) => tileAt(map, tx, ty) : undefined)
 }
 
 export function revealFrom(map: string[], x: number, y: number): Visibility {

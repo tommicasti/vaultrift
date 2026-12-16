@@ -1,13 +1,15 @@
 import { useGLTF } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
-import { AnimationAction, AnimationClip, AnimationMixer, Color, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, Object3D, Vector3 } from 'three'
+import { AnimationAction, AnimationClip, AnimationMixer, Color, DataTexture, Group, LoopOnce, LoopRepeat, Mesh, MeshStandardMaterial, MeshToonMaterial, NearestFilter, Object3D, RedFormat, Vector3 } from 'three'
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { buildBow } from './creatures'
+import { buildHead, outfitTint, parseLook } from './heroHead'
 import { applyDissolve, applyFlash, dissolveDelayMs, dissolveProgress, hitReach, impactShape, impactSquash, type Glowing, type Impact } from './impact'
 import { DeathPuff } from './DeathPuff'
 import { useKitObjects } from './kit'
 import { cell, modelUrls } from './models'
+import { wadingDepth } from './terrainDepth'
 
 export type { Impact } from './impact'
 
@@ -34,6 +36,7 @@ interface ActorBaseProps {
   offHand?: string
   ghostly?: boolean
   outfit?: Outfit
+  look?: string | null
   alive?: boolean
   sinking?: boolean
   hidden?: boolean
@@ -70,6 +73,11 @@ function dress(mesh: Mesh, material: MeshStandardMaterial, outfit: Outfit) {
   }
   if (/_Body$/.test(name) && !outfit.body) material.color = bareCloth.clone()
   if (/_Leg(Left|Right)$/.test(name) && !outfit.feet) material.color = bareCloth.clone()
+}
+
+function restyle(mesh: Mesh, material: MeshStandardMaterial, tint: string | null) {
+  if (/_Head$/.test(mesh.name)) mesh.visible = false
+  if (tint && /_(Body|Cape|ArmLeft|ArmRight)$/.test(mesh.name)) material.color = material.color.clone().lerp(new Color(tint), /_Arm/.test(mesh.name) ? 0.35 : 0.6)
 }
 
 interface ActorProps extends ActorBaseProps {
@@ -286,12 +294,13 @@ function BuiltActor({ build, ...rest }: ActorBaseProps & { build: () => Object3D
   return <ActorBody source={source} clips={[]} {...rest} procedural />
 }
 
-function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, impact, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, alive = true, sinking = false, track, posed, children }: ActorBodyProps) {
+function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, impact, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, look, alive = true, sinking = false, track, posed, children }: ActorBodyProps) {
   const weapons = useKitObjects(modelUrls.weapons)
   const root = useRef<Group>(null)
   const pose = useRef<Group>(null)
   const motion = useRef<Motion>({ name: idle, start: 0 })
   const body = useMemo(() => clone(source), [source])
+  const styled = useMemo(() => parseLook(look), [look])
   const mixer = useMemo(() => new AnimationMixer(body), [body])
   const parts = useMemo(() => findParts(body), [body])
   const actions = useMemo(() => {
@@ -318,6 +327,7 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       if (!originals.has(child)) originals.set(child, child.material as MeshStandardMaterial)
       const material = (originals.get(child) as MeshStandardMaterial).clone()
       if (outfit) dress(child, material, outfit)
+      if (styled) restyle(child, material, outfitTint(styled))
       if (tint) material.color = new Color('#ffffff').lerp(new Color(tint), 0.65)
       if (ghostly) {
         material.transparent = true
@@ -325,16 +335,33 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
         material.emissive = new Color(tint ?? '#ffffff')
         material.emissiveIntensity = 0.35
       }
-      child.material = material
+      child.material = toToon(material)
     })
     const found: Glowing[] = []
     body.traverse(child => {
-      if (child instanceof Mesh && child.material instanceof MeshStandardMaterial)
+      if (child instanceof Mesh && (child.material instanceof MeshStandardMaterial || child.material instanceof MeshToonMaterial))
         found.push({ material: child.material, emissive: child.material.emissive.clone(), intensity: child.material.emissiveIntensity })
     })
     glowing.current = found
     flashing.current = false
-  }, [body, tint, ghostly, outfit])
+  }, [body, tint, ghostly, outfit, styled])
+
+  useEffect(() => {
+    const bone = body.getObjectByName('head')
+    if (!styled || !bone) return
+    let hatted = false
+    body.traverse(child => {
+      if (child instanceof Mesh && /_([A-Za-z]*Hat|Helmet[A-Za-z]*)$/.test(child.name) && outfit?.head) hatted = true
+    })
+    const head = buildHead(styled, hatted)
+    head.traverse(child => {
+      if (child instanceof Mesh) child.castShadow = true
+    })
+    bone.add(head)
+    return () => {
+      head.removeFromParent()
+    }
+  }, [body, styled, outfit])
 
   useEffect(() => {
     const attached: Object3D[] = []
@@ -449,6 +476,8 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       else if (moving) group.position.add(target.clone().sub(group.position).clampLength(0, stepSpeed * Math.max(1, distance / cell) * delta))
     }
 
+    group.position.y = -wadingDepth(group.position.x, group.position.z)
+
     const step = pace.current
     if (step.known && delta > 0) step.speed += (group.position.distanceTo(step.from) / delta - step.speed) * Math.min(1, delta * paceSmoothing)
     step.from.copy(group.position)
@@ -530,4 +559,27 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       {children}
     </group>
   )
+}
+
+const actorRamp = new DataTexture(new Uint8Array([70, 135, 190, 220]), 4, 1, RedFormat)
+actorRamp.minFilter = NearestFilter
+actorRamp.magFilter = NearestFilter
+actorRamp.needsUpdate = true
+
+function toToon(source: MeshStandardMaterial): MeshStandardMaterial | MeshToonMaterial {
+  if (!(source instanceof MeshStandardMaterial)) return source
+  return new MeshToonMaterial({
+    map: source.map,
+    color: source.color.clone().multiplyScalar(0.88),
+    emissive: source.emissive,
+    emissiveIntensity: source.emissiveIntensity,
+    emissiveMap: source.emissiveMap,
+    transparent: source.transparent,
+    opacity: source.opacity,
+    alphaTest: source.alphaTest,
+    vertexColors: source.vertexColors,
+    alphaMap: source.alphaMap,
+    side: source.side,
+    gradientMap: actorRamp,
+  })
 }

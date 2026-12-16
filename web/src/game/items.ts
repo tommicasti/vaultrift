@@ -26,6 +26,13 @@ const categorySprites: Record<ItemCategory, SpriteRef> = {
   Ring: { sheet: sheets.items, index: 3 },
   Cloak: { sheet: sheets.items, index: 30 },
   Necklace: { sheet: sheets.items, index: 119 },
+  Lantern: { sheet: sheets.items, index: 120 },
+  Offering: { sheet: sheets.items, index: 123 },
+  Relic: { sheet: sheets.items, index: 128 },
+  Trophy: { sheet: sheets.items, index: 133 },
+  Resource: { sheet: sheets.items, index: 139 },
+  Tool: { sheet: sheets.items, index: 150 },
+  Food: { sheet: sheets.items, index: 149 },
   ClassMod: { sheet: sheets.items, index: 43 },
   Potion: { sheet: sheets.dungeon, index: 115 },
   Staff: { sheet: sheets.items, index: 66 },
@@ -143,6 +150,38 @@ const uniqueSprites: Record<string, number> = {
   'staff-galebranch': 104,
   'staff-glacierheart': 105,
   'staff-sages-lantern': 106,
+  'lantern-iron': 120,
+  'lantern-bronze': 121,
+  'lantern-spirit': 122,
+  'offering-spider-silk': 123,
+  'offering-eel-scale': 124,
+  'offering-cyclops-eye': 125,
+  'offering-gargoyle-shard': 126,
+  'offering-salamander-gland': 127,
+  'relic-spore-heart': 128,
+  'relic-drowned-pearl': 129,
+  'relic-crystal-shard': 130,
+  'relic-black-seal': 131,
+  'relic-griffin-eye': 132,
+  'trophy-troll': 133,
+  'trophy-spider-queen': 134,
+  'trophy-frost-yeti': 135,
+  'trophy-black-knight': 136,
+  'trophy-dune-scorpion': 137,
+  'res-wood': 138,
+  'res-stone': 139,
+  'res-flint': 140,
+  'res-copper-ore': 141,
+  'res-tin-ore': 142,
+  'res-iron-ore': 143,
+  'res-coal': 144,
+  'res-bronze-bar': 145,
+  'res-iron-bar': 146,
+  'res-steel-bar': 147,
+  'res-raw-meat': 148,
+  'food-roast': 149,
+  'food-berries': 148,
+  'tool-pickaxe': 150,
   'sword-riftrender': 107,
   'sword-oathbound': 108,
   'axe-headsmans-moon': 109,
@@ -159,6 +198,8 @@ const uniqueSprites: Record<string, number> = {
 
 export function itemSprite(item: ItemInfo): SpriteRef {
   if (item.id in uniqueSprites) return { sheet: sheets.items, index: uniqueSprites[item.id] }
+  const attuned = /^ow-legendary-[a-z]+-(.+)$/.exec(item.id)?.[1]
+  if (attuned && attuned in uniqueSprites) return { sheet: sheets.items, index: uniqueSprites[attuned] }
   if (item.id in potionSprites) return potionSprites[item.id]
   if (item.category === 'Staff' && item.spell) return { sheet: sheets.items, index: elementStaffSprites[item.spell.element] }
   if (item.category === 'Scroll' && item.spell) return { sheet: sheets.items, index: elementScrollSprites[item.spell.element] }
@@ -179,6 +220,7 @@ export const slotLabels: Record<EquipmentSlot, string> = {
   Cloak: 'Cloak',
   ClassMod: 'Class mod',
   Neck: 'Necklace',
+  Belt: 'Lantern',
 }
 
 const statLabels: Record<StatType, string> = {
@@ -223,6 +265,8 @@ const effectDescriptions: Record<EffectKind, (amount: number) => string> = {
   Phantom: amount => `Invisibility +${amount} seconds, kills keep you hidden`,
   ManaSiphon: amount => `Every kill gives back ${amount} mana`,
   SpellMastery: amount => `Spells cost 1 less mana, +${amount}% element chance`,
+  Light: amount => `Lights ${amount} tiles around you at night`,
+  SpiritSight: () => 'Shows monsters that hide in plain sight',
 }
 
 export function describeEffect(effect: ItemEffectInfo): string {
@@ -286,6 +330,13 @@ const itemKinds: Record<Exclude<ItemCategory, 'ClassMod'>, ItemKind> = {
   Feet: { name: 'Boots', hint: 'Goes in the feet slot' },
   Ring: { name: 'Ring', hint: 'You can wear two rings at once' },
   Cloak: { name: 'Cloak', hint: 'Goes in the cloak slot' },
+  Offering: { name: 'Offering', hint: 'Bring it to the altar of its land to call the boss' },
+  Relic: { name: 'Relic', hint: 'Wakes the altar of its land the first time you call the boss' },
+  Resource: { name: 'Material', hint: 'Used at the workbench and to build' },
+  Tool: { name: 'Tool', hint: 'Works from your backpack' },
+  Food: { name: 'Food', hint: 'Eat it against hunger' },
+  Trophy: { name: 'Trophy', hint: 'Bring it to a power stone to learn a power' },
+  Lantern: { name: 'Lantern', hint: 'Hangs from your belt · lights the open world at night' },
   Necklace: { name: 'Necklace', hint: 'Goes in the neck slot · faster swings in real time, a chance to strike twice in turns' },
   Potion: { name: 'Potion', hint: 'Used up when you drink it' },
   Rune: { name: 'Rune', hint: 'Used up when you apply it' },

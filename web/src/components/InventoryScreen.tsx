@@ -21,7 +21,7 @@ import { ItemIcon } from './ItemIcon'
 import { MarkBadge, MarkIcon } from './MarkBadge'
 import { Sprite } from './Sprite'
 
-const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'Neck', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak', 'ClassMod']
+const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'Neck', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak', 'ClassMod', 'Belt']
 
 const oneHandedCategories = new Set(['Sword', 'Dagger'])
 
@@ -155,8 +155,8 @@ export function InventoryScreen({
   function handleBackpackDoubleClick(entry: InventoryEntryState) {
     if (disabled) return
 
-    if (entry.item.category === 'Potion' || entry.item.category === 'Rune') onUse(entry.id)
-    else if (entry.item.category !== 'Scroll') onEquip(entry.id)
+    if (entry.item.category === 'Potion' || entry.item.category === 'Rune' || entry.item.category === 'Food') onUse(entry.id)
+    else if (!['Scroll', 'Offering', 'Relic', 'Trophy', 'Resource', 'Tool'].includes(entry.item.category)) onEquip(entry.id)
   }
 
   function handleBackpackClick(entry: InventoryEntryState, shiftKey: boolean) {
@@ -456,7 +456,9 @@ function ItemDetails({
   const { item } = entry
   const isScroll = item.category === 'Scroll'
   const isRune = item.category === 'Rune'
-  const isPotion = item.category === 'Potion' || isScroll || isRune
+  const isFood = item.category === 'Food'
+  const isMaterial = ['Offering', 'Relic', 'Trophy', 'Resource', 'Tool'].includes(item.category)
+  const isPotion = item.category === 'Potion' || isScroll || isRune || isFood || isMaterial
   const isOneHanded = oneHandedCategories.has(item.category)
   const isForeignMod = item.classId !== undefined && item.classId !== playerClassId
   const element = describeElement(item)
@@ -498,9 +500,9 @@ function ItemDetails({
         {item.description && <p className="item-description">{item.description}</p>}
       </div>
       <div className="item-actions">
-        {isPotion && !isScroll && (
+        {isPotion && !isScroll && !isMaterial && (
           <button disabled={disabled} onClick={() => onUse(entry.id)}>
-            {isRune ? 'Use on weapon' : 'Use'}
+            {isRune ? 'Use on weapon' : isFood ? 'Eat' : 'Use'}
           </button>
         )}
         {isScroll && (
@@ -526,7 +528,7 @@ function ItemDetails({
             ))}
           </div>
         )}
-        {isPotion && !isRune && (
+        {isPotion && !isRune && !isFood && !isMaterial && (
           <div className="quick-slot-picker" role="group" aria-label="Quick slot">
             <span className="label">Quick</span>
             {quickSlotKeys.map((key, slot) => ({ key, slot })).filter(({ slot }) => (slot === scrollSlot) === isScroll).map(({ key, slot }) => (

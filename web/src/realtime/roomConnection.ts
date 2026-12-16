@@ -1,7 +1,7 @@
 import { HubConnectionBuilder, HubConnectionState, LogLevel, type HubConnection } from '@microsoft/signalr'
 import type { EquipmentSlot, ItemMark, StatPoint, StatsPreview } from '../api/types'
 import type { MoveInput } from './input'
-import type { LiveActionResponse, LiveMonster, LiveSnapshot, LiveWelcome } from './types'
+import type { HeroPower, PieceKind, LiveActionResponse, LiveDepositResult, LiveMonster, LiveOverworldResult, LiveRestResult, LiveSnapshot, LiveWelcome } from './types'
 
 export interface RoomHandlers {
   onSnapshot: (snapshot: LiveSnapshot, receivedAt: number) => void
@@ -10,7 +10,7 @@ export interface RoomHandlers {
   onResumed: (welcome: LiveWelcome) => void
 }
 
-export const liveProtocol = 3
+export const liveProtocol = 6
 export const outdatedMessage = 'The game and the server are different versions: restart the server, then reload this page.'
 
 export const reconnectDelays = [0, 1000, 2000, 3000, 4000, 5000, 5000, 5000]
@@ -70,6 +70,79 @@ export class RoomConnection {
   async create(heroId: string, worldId: string, shared: boolean): Promise<LiveWelcome> {
     await this.connection.start()
     return this.remember(await this.connection.invoke<LiveWelcome>('Create', heroId, worldId, shared))
+  }
+
+  async createOverworld(heroId: string, worldId: string, shared: boolean): Promise<LiveWelcome> {
+    await this.connection.start()
+    return this.remember(await this.connection.invoke<LiveWelcome>('CreateOverworld', heroId, worldId, shared))
+  }
+
+  rest(): Promise<LiveRestResult> {
+    return this.connection.invoke<LiveRestResult>('Rest')
+  }
+
+  summon(): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Summon')
+  }
+
+  choosePower(power: HeroPower): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('ChoosePower', power)
+  }
+
+  usePower(): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('UsePower')
+  }
+
+  enterDungeon(): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('EnterDungeon')
+  }
+
+  build(kind: PieceKind, x: number, y: number, rotation: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Build', kind, x, y, rotation)
+  }
+
+  dismantle(x: number, y: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Dismantle', x, y)
+  }
+
+  craft(recipeId: string): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Craft', recipeId)
+  }
+
+  upgrade(entryId: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Upgrade', entryId)
+  }
+
+  eat(entryId: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Eat', entryId)
+  }
+
+  storeChest(entryId: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('StoreChest', entryId)
+  }
+
+  takeChest(index: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('TakeChest', index)
+  }
+
+  pray(): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Pray')
+  }
+
+  storeLocker(entryId: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('StoreLocker', entryId)
+  }
+
+  takeLocker(index: number): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('TakeLocker', index)
+  }
+
+  stash(entryId: number): Promise<LiveDepositResult> {
+    return this.connection.invoke<LiveDepositResult>('Stash', entryId)
+  }
+
+  unstash(index: number): Promise<LiveDepositResult> {
+    return this.connection.invoke<LiveDepositResult>('Unstash', index)
   }
 
   async join(code: string, heroId: string): Promise<LiveWelcome> {

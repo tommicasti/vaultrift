@@ -30,6 +30,10 @@ public sealed class LiveHero
 
     public Speed Speed { get; }
 
+    public HeroBoon Boons { get; internal set; }
+
+    public string? Look { get; set; }
+
     public Vector Position { get; internal set; }
 
     public Vector Facing { get; internal set; } = new(0, 1);
@@ -52,7 +56,7 @@ public sealed class LiveHero
 
     public int Deaths { get; internal set; }
 
-    internal HeroInput Input { get; set; } = HeroInput.Idle;
+    public HeroInput Input { get; internal set; } = HeroInput.Idle;
 
     internal double AttackReadyAt { get; set; }
 

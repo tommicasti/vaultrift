@@ -19,6 +19,7 @@ import { rarityColors } from '../scene3d/models'
 import type { Placed } from './interpolation'
 import type { LiveCue, Lunge, MovingProjectile, Popup, Spark } from './LiveScene'
 import type { LiveChest, LiveGrave, LiveHero, LiveItem, LiveMonster, LiveStairs } from './types'
+import { isNearby } from './nearby'
 import { exploredKey, sightFrom, tileSize } from './topDownLayout'
 
 export type TopDownMode = 'play' | 'map'
@@ -245,7 +246,7 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
   }
 
   if (mode === 'map') {
-    for (const monster of props.monsters) {
+    for (const monster of props.monsters.filter(monster => !isNearby(monster.id))) {
       const spot = props.trackMonster(monster)
       const left = screenX(spot.x) + size / 2
       const top = screenY(spot.y) + size / 2

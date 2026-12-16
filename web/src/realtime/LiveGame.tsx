@@ -19,18 +19,25 @@ import { hurtKick, kick } from '../game/shake'
 import { playSound, type SoundName } from '../game/sounds'
 import { heroAttackClip } from '../scene3d/models'
 import { canMouseLook, canTouchLook, loadCameraMode, saveCameraMode, type CameraMode } from '../scene3d/viewMode'
-import { headingVector, isMoveKey, moveVector, relativeMove, sameInput, sprintKeys, type MoveInput } from './input'
+import { defaultOrbit, headingVector, isMoveKey, maxOrbitPitch, minOrbitPitch, moveVector, orbitPitchPerPixel, orbitYawPerPixel, relativeMove, sameInput, sprintKeys, type MoveInput } from './input'
 import { FrameBuffer, renderDelaySeconds, type Placed } from './interpolation'
 import { levelUpSeconds } from '../scene3d/Effects3D'
 import { LiveScene, type Blast, type Corpse, type LiveCue, type Look, type Lunge, type MovingProjectile, type Popup, type Spark } from './LiveScene'
 import { LiveTouchControls } from './LiveTouchControls'
 import { patchMap } from './mapPatch'
-import { Predictor, type Solid } from './prediction'
+import { isDeepWater, Predictor, setOutdoorRules, type Solid } from './prediction'
 import { TopDown } from './TopDown'
+import { isNearby, remapNearby } from './nearby'
 import { explore, meetBosses, revealFrom, sightFrom, type Vision } from './topDownLayout'
+import { layoutKey, remember } from '../scene3d/vision'
+import { atlasOf, paintZone, storeZone } from './atlas'
+import { BenchPanel, BuildPalette, FirePanel, StoragePanel } from './OverworldCraftPanels'
+import { OverworldAltar, OverworldDeposit, OverworldGoals, OverworldEntrance, OverworldMinimap, OverworldStatus, OverworldStone, OverworldWorldMap, PowerChip } from './OverworldHud'
+import { biomeNames } from '../game/biomes'
+import { outdoorBiomeAt } from '../scene3d/outdoorBiomes'
 import { RoomConnection } from './roomConnection'
 import type { EquippedItem } from '../api/types'
-import type { LiveActionResponse, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
+import type { HeroPower, LivePiece, PieceKind, LiveActionResponse, LiveDepositResult, LiveOverworldResult, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LiveNeighbour, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
 import './live.css'
 import { rewardNote } from '../game/rewardNote'
 
@@ -87,7 +94,10 @@ function dismissSlow() {
   }
 }
 
-export type LiveMode = { kind: 'create'; worldId: string; shared: boolean } | { kind: 'join'; code: string }
+export type LiveMode =
+  | { kind: 'create'; worldId: string; shared: boolean }
+  | { kind: 'overworld'; worldId: string; shared: boolean }
+  | { kind: 'join'; code: string }
 
 interface LiveGameProps {
   mode: LiveMode
@@ -104,6 +114,8 @@ const poisonAuraMs = 2600
 const swingMs = 340
 const contactMs = 110
 const predictionWindowMs = 700
+const atlasPaintMs = 2000
+const veilWarnMs = 20000
 const swingCadenceMs: Record<string, number> = { Strike: 470, Stab: 360, Sweep: 600, Thrust: 550, Shoot: 550, Cast: 680 }
 const maxAttackSpeed = 35
 const strikeLimits: Record<string, number> = { Sweep: Number.POSITIVE_INFINITY, Thrust: 2 }
@@ -162,20 +174,32 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [heroAuras, setHeroAuras] = useState(new Map<number, Aura>())
   const [heroState, setHeroState] = useState<LiveHeroState | null>(null)
   const [items, setItems] = useState<LiveItem[]>([])
+  const [pieces, setPieces] = useState<LivePiece[]>([])
+  const piecesRef = useRef<LivePiece[]>([])
+  const [building, setBuilding] = useState<{ kind: PieceKind; rotation: number } | null>(null)
+  const [aim, setAim] = useState<{ x: number; y: number } | null>(null)
+  const atlasPainted = useRef({ zone: -1, at: 0 })
+  const veilWarnedAt = useRef(-Infinity)
+  const [panel, setPanel] = useState<'bench' | 'fire' | 'chest' | 'locker' | null>(null)
   const [chests, setChests] = useState<LiveChest[]>([])
   const chestsRef = useRef<LiveChest[]>([])
   const hintedChests = useRef(new Set<number>())
+  const foundPlaces = useRef(new Set<string>())
+  const swimmingRef = useRef(false)
   const [stairs, setStairs] = useState<LiveStairs | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
   const [travelOpen, setTravelOpen] = useState(false)
+  const [depositOpen, setDepositOpen] = useState(false)
+  const [stoneOpen, setStoneOpen] = useState(false)
   const [victory, setVictory] = useState(false)
   const [map, setMap] = useState<string[]>([])
   const [predictor] = useState(() => new Predictor())
   const roundTrip = useRef(120)
   const [flat, setFlat] = useState(loadFlat)
   const [mapOpen, setMapOpen] = useState(false)
+  const [mapTab, setMapTab] = useState<'world' | 'region'>('world')
   const [slowHint, setSlowHint] = useState(false)
   const [reconnecting, setReconnecting] = useState(false)
   const reconnectingRef = useRef(false)
@@ -184,6 +208,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [metBosses] = useState(() => new Set<number>())
   const [vision, setVision] = useState<Vision>(() => ({ explored: new Set<string>(), sight: () => true }))
   const visionSpot = useRef('')
+  const visionMap = useRef<string[] | null>(null)
   const flatRef = useRef(flat)
   const mapOpenRef = useRef(mapOpen)
 
@@ -191,12 +216,16 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     mapOpenRef.current = mapOpen
   }, [mapOpen])
   const mapRef = useRef<string[]>([])
-  const paused = inventoryOpen || shopOpen || travelOpen || victory
+  const paused = inventoryOpen || shopOpen || travelOpen || victory || depositOpen || stoneOpen || panel !== null
   const [party, setParty] = useState<LivePartyMember[]>([])
   const partyRef = useRef<LivePartyMember[]>([])
   const [view, setView] = useState<CameraMode>(() => (mouseLook ? loadCameraMode() : 'third'))
   const viewRef = useRef(view)
   const look = useRef<Look>({ yaw: 0, pitch: 0 })
+  const orbit = useRef<Look>({ ...defaultOrbit })
+  const aimPoint = useRef<{ x: number; y: number } | null>(null)
+  const crosshairOn = useRef(false)
+  const orbiting = useRef<number | null>(null)
   const gameElement = useRef<HTMLDivElement>(null)
   const latestHeroes = useRef<LiveHero[]>([])
   const touchMove = useRef({ x: 0, y: 0 })
@@ -243,7 +272,23 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       setHeroState(hero)
       const hints: string[] = []
       if (hero.merchant?.isNearby && !before?.merchant?.isNearby) hints.push('Strike the merchant to trade.')
-      if (hero.waystone?.isNearby && !before?.waystone?.isNearby) hints.push('Strike the waystone to travel.')
+      if (hero.waystone?.isNearby && !before?.waystone?.isNearby)
+        hints.push(hero.overworld ? 'Strike the stone to climb back to the surface.' : 'Strike the waystone to travel.')
+      if (hero.overworld?.atBed && !before?.overworld?.atBed) hints.push(hero.overworld.sleepsHere ? 'Your bed. Press B to rest.' : 'A bed. Press B to sleep here and wake up here.')
+      if (hero.overworld?.atDeposit && !before?.overworld?.atDeposit) hints.push('Your deposit. Press G to open it.')
+      if (hero.overworld?.altar && !before?.overworld?.altar) hints.push(`The altar of the ${hero.overworld.altar.bossName}.`)
+      if (hero.overworld?.stone && !before?.overworld?.stone) hints.push('A power stone. Press X to see its powers.')
+      if (hero.overworld?.bench && !before?.overworld?.bench) hints.push('A workbench. Press X to make and improve things.')
+      if (hero.overworld?.locker && !before?.overworld?.locker) hints.push('Your personal chest. Press X to open it.')
+      if (hero.overworld?.shrine && !before?.overworld?.shrine)
+        hints.push(hero.overworld.shrine.readyIn > 0 ? 'A shrine. It is quiet for now.' : 'A shrine. Press X to pray.')
+      if (hero.overworld?.chilled && !before?.overworld?.chilled) hints.push('The cold slows you down. Stand by a fire to warm up.')
+      if ((hero.overworld?.hunger ?? 100) <= 40 && (before?.overworld?.hunger ?? 100) > 40) hints.push('You are hungry: no natural healing. Eat berries or meat, or roast meat at a fire.')
+      if ((hero.overworld?.hunger ?? 100) <= 0 && (before?.overworld?.hunger ?? 100) > 0) hints.push('You are starving and losing health. Eat now!')
+      if (hero.overworld?.entrance && !before?.overworld?.entrance)
+        hints.push(hero.overworld.entrance.open ? `${hero.overworld.entrance.name}. Press X to go in.` : `${hero.overworld.entrance.name}: the way is sealed.`)
+      if (before?.overworld && hero.overworld && before.overworld.isNight !== hero.overworld.isNight)
+        hints.push(hero.overworld.isNight ? 'Night falls. Monsters grow stronger.' : 'Dawn breaks.')
       if (hints.length > 0) addMessages(hints)
     },
     [addMessages],
@@ -662,10 +707,23 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   useEffect(() => {
     let active = true
     let floor = 0
+    let zoneSeen = ''
     const enterFloor = (welcome: LiveWelcome) => {
       const sameFloor = sameRows(welcomeRef.current?.map, welcome.map)
+      const before = welcomeRef.current?.overworld
+      const after = welcome.overworld
+      const walked = before && after && !before.dungeon && !after.dungeon && Math.max(Math.abs(before.zoneX - after.zoneX), Math.abs(before.zoneY - after.zoneY)) === 1
       welcomeRef.current = welcome
-      predictor.forget()
+      if (walked) {
+        const stepX = after.zoneX - before.zoneX
+        const stepY = after.zoneY - before.zoneY
+        const dx = -stepX * after.zoneSize
+        const dy = -stepY * after.zoneSize
+        predictor.shift(dx, dy)
+        heroBuffer.shift(dx, dy)
+        monsterBuffer.shift(dx, dy, id => remapNearby(id, stepX, stepY))
+        projectileBuffer.shift(dx, dy)
+      } else predictor.forget()
       if (!sameFloor) {
         explored.clear()
         metBosses.clear()
@@ -678,10 +736,26 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       setParty(welcome.party)
       showHero(welcome.hero)
       setItems(welcome.items)
+      setPieces(welcome.overworld?.pieces ?? [])
+      setPanel(null)
+      if (welcome.overworld?.dungeon) setBuilding(null)
       setChests(welcome.chests)
       setStairs(welcome.stairs ?? null)
       setPhase({ kind: 'playing', welcome })
-      if (floor !== 0 && welcome.hero.floor !== floor)
+      setDepositOpen(false)
+      setStoneOpen(false)
+      if (welcome.overworld?.dungeon) {
+        const { dungeon } = welcome.overworld
+        addMessages([dungeon.floor === 1 ? `${dungeon.name}: ${dungeon.floors} floors. The guardian waits at the bottom.` : `${dungeon.name} · floor ${dungeon.floor}/${dungeon.floors}`])
+        zoneSeen = ''
+      } else if (welcome.overworld) {
+        const zone = `${welcome.overworld.zoneX},${welcome.overworld.zoneY}`
+        if (zoneSeen !== '' && zone !== zoneSeen) {
+          const biome = welcome.overworld.zones.find(known => `${known.x},${known.y}` === zone)?.biome ?? welcome.biome ?? 'forest'
+          addMessages([`${biomeNames[biome] ?? biome} · level ${welcome.overworld.level}`])
+        }
+        zoneSeen = zone
+      } else if (floor !== 0 && welcome.hero.floor !== floor)
         addMessages([welcome.hero.floor === floor + 1 ? `Floor ${welcome.hero.floor}: the party goes deeper.` : `The waystone carries the party to floor ${welcome.hero.floor}.`])
       floor = welcome.hero.floor
     }
@@ -704,7 +778,24 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           setTrophies(current => [...current, ...earned])
         }
         const mine = snapshot.heroes.find(hero => hero.id === welcomeRef.current?.heroId)
-        if (mine) {
+        const outdoor = welcomeRef.current?.overworld?.dungeon ? null : welcomeRef.current?.overworld
+        if (mine && outdoor && welcomeRef.current) {
+          const radius = heroStateRef.current?.overworld?.vision ?? 7
+          if (outdoor.volcanoSealed && performance.now() - veilWarnedAt.current > veilWarnMs && nearVeil(mapRef.current, mine.x, mine.y)) {
+            veilWarnedAt.current = performance.now()
+            addMessages(['A wall of fire seals the volcano. Defeat the Dune Scorpion in the desert to open it.'])
+          }
+          const spot = `${outdoor.zoneX},${outdoor.zoneY}:${Math.round(mine.x)},${Math.round(mine.y)}:${radius}`
+          if (spot !== visionSpot.current || mapRef.current !== visionMap.current) {
+            visionSpot.current = spot
+            visionMap.current = mapRef.current
+            const sight = sightFrom(mapRef.current, mine.x, mine.y, radius, true)
+            const key = layoutKey(`ow:${welcomeRef.current.worldId}`, outdoor.zoneY * outdoor.zonesPerSide + outdoor.zoneX, mapRef.current)
+            const remembered = remember(key, mapRef.current, sight)
+            if (remembered.size !== explored.size) for (const tile of remembered) explored.add(tile)
+            setVision({ explored: new Set(explored), sight })
+          }
+        } else if (mine) {
           const sight = sightFrom(mapRef.current, mine.x, mine.y)
           const added = explore(explored, mapRef.current, revealFrom(mapRef.current, mine.x, mine.y))
           meetBosses(metBosses, mapRef.current, mine.x, mine.y, snapshot.monsters)
@@ -715,6 +806,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           }
         }
         if (snapshot.items) setItems(snapshot.items)
+        if (snapshot.pieces) setPieces(snapshot.pieces)
         if (snapshot.party) setParty(snapshot.party)
         applyEvents(snapshot.events, snapshot)
         lastMonsters.current = new Map(snapshot.monsters.map(monster => [monster.id, monster]))
@@ -744,7 +836,12 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     connection.current = room
 
     const opening = window.setTimeout(() => {
-      const entering = mode.kind === 'join' ? room.join(mode.code, heroId) : room.create(heroId, mode.worldId, mode.shared)
+      const entering =
+        mode.kind === 'join'
+          ? room.join(mode.code, heroId)
+          : mode.kind === 'overworld'
+            ? room.createOverworld(heroId, mode.worldId, mode.shared)
+            : room.create(heroId, mode.worldId, mode.shared)
       entering
         .then(welcome => {
           if (!active) return
@@ -815,7 +912,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       const solids: Solid[] = [fixtures?.merchant, fixtures?.waystone, fixtures?.totem]
         .filter(fixture => fixture != null)
         .map(fixture => ({ x: fixture.x, y: fixture.y, radius: welcome.fixtureRadius }))
-      for (const monster of monsterBuffer.latest()?.items.values() ?? []) if (monster.health > 0) solids.push({ x: monster.x, y: monster.y, radius: monster.radius })
+      for (const monster of monsterBuffer.latest()?.items.values() ?? []) if (monster.health > 0 && !isNearby(monster.id)) solids.push({ x: monster.x, y: monster.y, radius: monster.radius })
       for (const chest of chestsRef.current) {
         solids.push({ x: chest.x, y: chest.y, radius: welcome.fixtureRadius })
         if (!hintedChests.current.has(chest.id) && Math.hypot(chest.x - server.x, chest.y - server.y) <= chestHintReach) {
@@ -823,6 +920,19 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           addMessages(['Strike the chest to open it.'])
         }
       }
+      const swimming = !!welcomeRef.current?.overworld && !welcomeRef.current.overworld.dungeon && isDeepWater(mapRef.current, Math.round(server.x), Math.round(server.y))
+      if (swimming && !swimmingRef.current) addMessages(['You swim. Weapons are useless in deep water.'])
+      swimmingRef.current = swimming
+      const places = welcomeRef.current?.overworld
+      if (places && !places.dungeon)
+        for (const feature of places.features ?? []) {
+          const key = `${places.zoneX},${places.zoneY},${feature.x},${feature.y}`
+          if (!foundPlaces.current.has(key) && Math.hypot(feature.x - server.x, feature.y - server.y) <= feature.radius + 2) {
+            foundPlaces.current.add(key)
+            const place = feature.kind === 'Ruins' ? 'old ruins' : `${/^[aeiou]/i.test(feature.name) ? 'an' : 'a'} ${feature.name.toLowerCase()}`
+            addMessages([`You find ${place}.`])
+          }
+        }
       const motion = {
         move: input,
         speed: welcome.heroSpeed * (input.sprint ? welcome.sprintFactor : 1),
@@ -929,6 +1039,132 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     [showHero, addMessages],
   )
 
+  const rest = useCallback(() => {
+    const room = connection.current
+    if (!room || !heroStateRef.current?.overworld?.atBed) return
+    room
+      .rest()
+      .then(result => {
+        if (result.hero) showHero(result.hero)
+        addMessages([result.message])
+      })
+      .catch((error: unknown) => addMessages([error instanceof Error ? error.message : 'That did not work.']))
+  }, [showHero, addMessages])
+
+  const moveDeposit = useCallback(
+    (move: (room: RoomConnection) => Promise<LiveDepositResult>) => {
+      const room = connection.current
+      if (!room) return
+      move(room)
+        .then(result => {
+          if (result.hero) showHero(result.hero)
+          if (result.error) addMessages([result.error])
+        })
+        .catch((error: unknown) => addMessages([error instanceof Error ? error.message : 'That did not work.']))
+    },
+    [showHero, addMessages],
+  )
+
+  const progress = useCallback(
+    (step: (room: RoomConnection) => Promise<LiveOverworldResult>) => {
+      const room = connection.current
+      if (!room) return
+      step(room)
+        .then(result => {
+          if (result.hero) showHero(result.hero)
+          addMessages([result.message])
+        })
+        .catch((error: unknown) => addMessages([error instanceof Error ? error.message : 'That did not work.']))
+    },
+    [showHero, addMessages],
+  )
+
+  const interact = useCallback(() => {
+    const here = heroStateRef.current?.overworld
+    const world = welcomeRef.current?.overworld
+    const mine = latestHeroes.current.find(hero => hero.id === welcomeRef.current?.heroId)
+    if (!here || !world || !mine) return
+    const sitesOf = (...kinds: string[]) => world.sites.filter(site => kinds.includes(site.kind))
+    const piecesOf = (kind: string) => piecesRef.current.filter(piece => piece.kind === kind)
+    const options: { spots: { x: number; y: number }[]; act: () => void }[] = []
+    if (here.altar) options.push({ spots: sitesOf('Altar'), act: () => progress(room => room.summon()) })
+    if (here.entrance) options.push({ spots: sitesOf('Dungeon', 'Rift'), act: () => progress(room => room.enterDungeon()) })
+    if (here.stone) options.push({ spots: sitesOf('PowerStone'), act: () => setStoneOpen(true) })
+    if (here.shrine) options.push({ spots: sitesOf('Shrine'), act: () => progress(room => room.pray()) })
+    if (here.bench) options.push({ spots: piecesOf('Bench'), act: () => setPanel('bench') })
+    if (here.locker) options.push({ spots: piecesOf('Locker'), act: () => setPanel('locker') })
+    if (here.chest) options.push({ spots: piecesOf('Chest'), act: () => setPanel('chest') })
+    if (here.fire) options.push({ spots: [...piecesOf('Fire'), ...sitesOf('Campfire')], act: () => setPanel('fire') })
+    const distance = (spots: { x: number; y: number }[]) => Math.min(Infinity, ...spots.map(spot => Math.hypot(spot.x - mine.x, spot.y - mine.y)))
+    options.sort((a, b) => distance(a.spots) - distance(b.spots))
+    options[0]?.act()
+  }, [progress])
+
+  const buildTarget = useCallback(() => {
+    const mine = latestHeroes.current.find(hero => hero.id === welcomeRef.current?.heroId)
+    if (!mine) return null
+    const spot = predictor.isReady ? { x: predictor.x, y: predictor.y } : mine
+    if (viewRef.current === 'first') {
+      const reach = buildReachFor(-look.current.pitch, -maxPitch, maxPitch)
+      return { x: Math.round(spot.x + Math.sin(look.current.yaw) * reach), y: Math.round(spot.y + Math.cos(look.current.yaw) * reach) }
+    }
+    if (aimPoint.current) {
+      const dx = aimPoint.current.x - spot.x
+      const dy = aimPoint.current.y - spot.y
+      const distance = Math.hypot(dx, dy)
+      const reach = Math.min(Math.max(distance, 1.2), 3.6) / Math.max(distance, 0.001)
+      return { x: Math.round(spot.x + dx * reach), y: Math.round(spot.y + dy * reach) }
+    }
+    if (welcomeRef.current?.overworld && !flatRef.current) {
+      const heading = headingVector(orbit.current.yaw)
+      const reach = buildReachFor(orbit.current.pitch, minOrbitPitch, maxOrbitPitch)
+      return { x: Math.round(spot.x + heading.x * reach), y: Math.round(spot.y + heading.y * reach) }
+    }
+    return { x: Math.round(mine.x + Math.sin(mine.facing) * 1.4), y: Math.round(mine.y + Math.cos(mine.facing) * 1.4) }
+  }, [predictor])
+
+  useEffect(() => {
+    if (!building) return
+    let frame = 0
+    let last = ''
+    const follow = () => {
+      const target = buildTarget()
+      const key = target ? `${target.x},${target.y}` : ''
+      if (key !== last) {
+        last = key
+        setAim(target)
+      }
+      frame = requestAnimationFrame(follow)
+    }
+    follow()
+    return () => cancelAnimationFrame(frame)
+  }, [building, buildTarget])
+
+  useEffect(() => {
+    const element = gameElement.current
+    if (!element || !building) return
+    const handleWheel = (event: WheelEvent) => {
+      if (document.pointerLockElement !== element && !(event.target instanceof HTMLCanvasElement)) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      setBuilding(current => (current ? { ...current, rotation: (current.rotation + (event.deltaY > 0 ? 1 : 3)) % 4 } : current))
+    }
+    element.addEventListener('wheel', handleWheel, { passive: false, capture: true })
+    return () => element.removeEventListener('wheel', handleWheel, { capture: true })
+  }, [building, phase.kind])
+
+  const place = useCallback(() => {
+    const target = buildTarget()
+    if (!target || !building) return
+    progress(room => room.build(building.kind, target.x, target.y, building.rotation))
+  }, [buildTarget, building, progress])
+
+  const dismantle = useCallback(() => {
+    const target = buildTarget()
+    if (!target) return
+    progress(room => room.dismantle(target.x, target.y))
+  }, [buildTarget, progress])
+
   const releaseAll = useCallback(() => {
     pressed.current.clear()
     attacking.current = { key: false, mouse: false, auto: false }
@@ -948,8 +1184,9 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     setHeroCues(current => new Map(current).set(welcome.heroId, { id: ++cueId.current, clip, delayMs: 0, durationMs: swingMs }))
     if (mine.attack === 'Shoot' || mine.attack === 'Cast') return
     const spot = trackHero(mine)
-    const yaw = viewRef.current === 'first' && !flatRef.current ? look.current.yaw : mine.facing
-    const targets = [...lastMonsters.current.values()].map(monster => ({ ...monster, ...(monsterBuffer.sample(monster.id, now) ?? monster) }))
+    const aimed = sent.current.aimX !== 0 || sent.current.aimY !== 0 ? Math.atan2(sent.current.aimX, sent.current.aimY) : null
+    const yaw = viewRef.current === 'first' && !flatRef.current ? look.current.yaw : (aimed ?? mine.facing)
+    const targets = [...lastMonsters.current.values()].filter(monster => !isNearby(monster.id)).map(monster => ({ ...monster, ...(monsterBuffer.sample(monster.id, now) ?? monster) }))
     const struck = struckTargets({ x: spot.x, y: spot.y, reach: mine.reach, arcDegrees: mine.arcDegrees }, yaw, targets, strikeLimits[mine.attack] ?? 1)
     if (struck.length === 0) return
     const at = now + contactMs
@@ -986,13 +1223,17 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       }
     } else {
       const move = keys.x !== 0 || keys.y !== 0 ? keys : touchMove.current
-      input = { ...move, aimX: 0, aimY: 0, attack, sprint }
+      const orbiting = !!welcomeRef.current?.overworld && !flatRef.current
+      const turned = orbiting ? relativeMove(move, orbit.current.yaw) : move
+      const ranged = mine?.attack === 'Shoot' || mine?.attack === 'Cast'
+      const sight = orbiting && crosshairOn.current && !sprint && (attack || ranged) ? crosshairHeading(aimPoint.current, predictor.isReady ? predictor : mine, orbit.current.yaw) : null
+      input = { ...turned, aimX: sight?.x ?? 0, aimY: sight?.y ?? 0, attack, sprint }
     }
     if (sameInput(input, sent.current)) return
     if (input.attack && !sent.current.attack && !input.sprint) swingNow()
     sent.current = input
     connection.current?.send(input)
-  }, [swingNow])
+  }, [swingNow, predictor])
 
   const changeView = useCallback(
     (next: CameraMode) => {
@@ -1057,7 +1298,16 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
 
   useEffect(() => {
     const handleLook = (event: MouseEvent) => {
-      if (viewRef.current !== 'first' || document.pointerLockElement !== gameElement.current) return
+      if (document.pointerLockElement !== gameElement.current) return
+      if (viewRef.current !== 'first') {
+        if (!welcomeRef.current?.overworld || flatRef.current) return
+        orbit.current = {
+          yaw: orbit.current.yaw - event.movementX * orbitYawPerPixel,
+          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + event.movementY * orbitPitchPerPixel)),
+        }
+        pushInput()
+        return
+      }
       look.current = {
         yaw: look.current.yaw - event.movementX * yawPerPixel,
         pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - event.movementY * pitchPerPixel)),
@@ -1069,6 +1319,43 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   }, [pushInput])
 
   useEffect(() => {
+    const welcome = welcomeRef.current
+    const outdoor = welcome?.overworld
+    if (!welcome || !outdoor || outdoor.dungeon) return
+    const zone = outdoor.zoneY * outdoor.zonesPerSide + outdoor.zoneX
+    const now = performance.now()
+    if (!mapOpen && atlasPainted.current.zone === zone && now - atlasPainted.current.at < atlasPaintMs) return
+    const picture = paintZone(mapRef.current, outdoor.biomes, vision.explored)
+    if (!picture) return
+    atlasPainted.current = { zone, at: now }
+    storeZone(welcome.worldId, zone, picture)
+  }, [vision, mapOpen])
+
+  const outdoorRules = phase.kind === 'playing' && !!phase.welcome.overworld && !phase.welcome.overworld.dungeon
+
+  const neighbours = phase.kind === 'playing' ? phase.welcome.overworld?.neighbours : null
+
+  useEffect(() => {
+    setOutdoorRules(outdoorRules, neighbours ? tilesBeyond(neighbours) : null)
+    return () => setOutdoorRules(false)
+  }, [outdoorRules, neighbours])
+
+  useEffect(() => {
+    piecesRef.current = pieces
+  }, [pieces])
+
+  const wantsCursor = paused || mapOpen
+  const steering = phase.kind === 'playing' && !!phase.welcome.overworld && !flat && view !== 'first' && mouseLook && !wantsCursor
+  const steeringRef = useRef(steering)
+
+  useEffect(() => {
+    steeringRef.current = steering
+    crosshairOn.current = steering
+    if (wantsCursor && document.pointerLockElement) document.exitPointerLock()
+    if (steering && document.pointerLockElement !== gameElement.current) gameElement.current?.requestPointerLock()?.catch?.(() => undefined)
+  }, [steering, wantsCursor])
+
+  useEffect(() => {
     if (phase.kind !== 'playing') return
     const aiming = window.setInterval(pushInput, 50)
     return () => window.clearInterval(aiming)
@@ -1078,6 +1365,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     if (phase.kind !== 'playing') return
 
     const handleDown = (event: KeyboardEvent) => {
+      if (steeringRef.current && event.code !== 'Escape' && event.code !== 'Tab' && event.code !== 'KeyM' && document.pointerLockElement !== gameElement.current)
+        gameElement.current?.requestPointerLock()?.catch?.(() => undefined)
       if (event.code === 'Tab') {
         event.preventDefault()
         if (!event.repeat) {
@@ -1112,6 +1401,63 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       }
       if (event.code === 'KeyE') {
         if (!event.repeat) act(room => room.ability())
+        return
+      }
+      if (event.code === 'KeyB' && welcomeRef.current?.overworld) {
+        if (!event.repeat) rest()
+        return
+      }
+      if (building) {
+        const kinds: PieceKind[] = ['Floor', 'Wall', 'Door', 'Roof', 'Bed', 'Chest', 'Fire', 'Bench', 'Locker']
+        const digit = /^Digit([1-9])$/.exec(event.code)
+        if (digit) {
+          setBuilding({ ...building, kind: kinds[Number(digit[1]) - 1] })
+          return
+        }
+        if (event.code === 'KeyQ' || event.code === 'KeyE') {
+          if (!event.repeat) {
+            const index = kinds.indexOf(building.kind)
+            setBuilding({ ...building, kind: kinds[(index + (event.code === 'KeyE' ? 1 : kinds.length - 1)) % kinds.length] })
+          }
+          return
+        }
+        if (event.code === 'KeyR') {
+          if (!event.repeat) setBuilding({ ...building, rotation: (building.rotation + 1) % 4 })
+          return
+        }
+        if (event.code === 'Enter') {
+          if (!event.repeat) place()
+          return
+        }
+        if (event.code === 'Delete' || event.code === 'Backspace') {
+          if (!event.repeat) dismantle()
+          return
+        }
+        if (event.code === 'KeyC' || event.code === 'Escape') {
+          setBuilding(null)
+          return
+        }
+      }
+      if (event.code === 'KeyC' && welcomeRef.current?.overworld && !welcomeRef.current.overworld.dungeon) {
+        if (!event.repeat) setBuilding({ kind: 'Wall', rotation: 0 })
+        return
+      }
+      if (event.code === 'KeyX' && welcomeRef.current?.overworld) {
+        if (!event.repeat) {
+          releaseAll()
+          interact()
+        }
+        return
+      }
+      if (event.code === 'KeyZ' && welcomeRef.current?.overworld) {
+        if (!event.repeat) progress(room => room.usePower())
+        return
+      }
+      if (event.code === 'KeyG' && welcomeRef.current?.overworld) {
+        if (!event.repeat && heroStateRef.current?.overworld?.atDeposit) {
+          releaseAll()
+          setDepositOpen(true)
+        }
         return
       }
       if (/^Digit[1-4]$/.test(event.code)) {
@@ -1150,7 +1496,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       window.removeEventListener('keyup', handleUp)
       window.removeEventListener('blur', handleBlur)
     }
-  }, [phase.kind, onExit, pushInput, paused, act, releaseAll, changeView])
+  }, [phase.kind, onExit, pushInput, paused, act, releaseAll, changeView, rest, interact, progress, building, place, dismantle])
 
   useEffect(() => {
     if (!shopOpen && !travelOpen && !victory) return
@@ -1198,20 +1544,66 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       : heroState?.player
   const equipment = heroState?.player.equipment ?? welcome.equipment
   const partyGear = new Map<number, EquippedItem[]>(party.map(member => [member.heroId, member.equipment]))
+  const overworld = welcome.overworld ?? null
+  const overworldHero = heroState?.overworld ?? null
+  const surface = overworld !== null && !overworld.dungeon
+  const target = building ? aim : null
+  const ghost =
+    building && target && overworld
+      ? { ...building, ...target, valid: canPlace(building.kind, target.x, target.y, map, pieces, overworld.buildRadius ?? 10) }
+      : null
+  const desertEye = overworldHero?.power?.power === 'DesertEye' && overworldHero.power.activeSeconds > 0
+  const mapExplored = desertEye ? new Set([...explored, ...chests.map(chest => `${chest.x},${chest.y}`)]) : explored
 
   return (
     <div
       ref={gameElement}
       className="live-game"
+      onContextMenu={event => {
+        if (overworld) event.preventDefault()
+      }}
       onPointerDown={event => {
+        if (building && event.pointerType === 'mouse' && (document.pointerLockElement === gameElement.current || event.target instanceof HTMLCanvasElement)) {
+          if (event.button === 0 && (document.pointerLockElement === gameElement.current || !mouseLook)) {
+            place()
+            return
+          }
+          if (event.button === 1) {
+            event.preventDefault()
+            dismantle()
+            return
+          }
+          if (event.button === 2 && document.pointerLockElement === gameElement.current) {
+            setBuilding(null)
+            return
+          }
+        }
+        if (event.pointerType === 'mouse' && event.button === 2 && overworld && view !== 'first' && !flat) {
+          orbiting.current = event.pointerId
+          event.currentTarget.setPointerCapture(event.pointerId)
+          return
+        }
         if (event.pointerType !== 'mouse' || event.button !== 0) return
-        if (view === 'first' && document.pointerLockElement !== gameElement.current) {
+        if ((view === 'first' || (overworld && !flat)) && mouseLook && document.pointerLockElement !== gameElement.current) {
+          if (!(event.target instanceof HTMLCanvasElement)) return
           gameElement.current?.requestPointerLock()?.catch?.(() => undefined)
           return
         }
         setMouseAttack(true)
       }}
+      onPointerMove={event => {
+        if (orbiting.current !== event.pointerId) return
+        orbit.current = {
+          yaw: orbit.current.yaw - event.movementX * orbitYawPerPixel,
+          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + event.movementY * orbitPitchPerPixel)),
+        }
+        pushInput()
+      }}
       onPointerUp={event => {
+        if (orbiting.current === event.pointerId) {
+          orbiting.current = null
+          return
+        }
         if (event.pointerType === 'mouse') setMouseAttack(false)
       }}
       onPointerLeave={event => {
@@ -1232,6 +1624,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           party={partyGear}
           view={view}
           look={look}
+          orbit={orbit}
+          aimRef={aimPoint}
           onViewChange={changeView}
           items={items}
           chests={chests}
@@ -1254,6 +1648,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           heroAuras={heroAuras}
           monsterImpacts={monsterImpacts}
           popups={popups}
+          night={overworldHero?.isNight ?? false}
+          lantern={overworldHero?.light ?? 0}
+          pieces={pieces}
+          ghost={ghost}
         />
       )}
       {flat && (
@@ -1286,28 +1684,43 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       )}
       {mapOpen && (
         <div className="live-map" onPointerDown={event => event.stopPropagation()} onClick={() => setMapOpen(false)}>
-          <TopDown
-            mode="map"
-            biome={welcome.biome}
-            map={map}
-            explored={explored}
-            heroId={welcome.heroId}
-            heroes={heroes}
-            monsters={monsters.filter(monster => monster.isBoss && metBosses.has(monster.id))}
-            items={items}
-            chests={chests}
-            stairs={stairs}
-            merchant={heroState?.merchant ?? null}
-            waystone={heroState?.waystone ?? null}
-            totem={heroState?.totem ?? null}
-            graves={heroState?.graves ?? []}
-            projectiles={[]}
-            popups={[]}
-            trackHero={trackHero}
-            trackMonster={trackMonster}
-            trackProjectile={trackProjectile}
-          />
-          <p className="live-map-hint">Floor {heroState?.floor ?? 1} · M or tap to close</p>
+          {surface && overworld && (
+            <div className="live-map-tabs" onClick={event => event.stopPropagation()}>
+              <button type="button" className={mapTab === 'world' ? 'active' : ''} onClick={() => setMapTab('world')}>
+                World
+              </button>
+              <button type="button" className={mapTab === 'region' ? 'active' : ''} onClick={() => setMapTab('region')}>
+                This region
+              </button>
+            </div>
+          )}
+          {(!surface || !overworld || mapTab === 'region') && (
+            <TopDown
+              mode="map"
+              biome={welcome.biome}
+              map={map}
+              explored={mapExplored}
+              heroId={welcome.heroId}
+              heroes={heroes}
+              monsters={monsters.filter(monster => monster.isBoss && metBosses.has(monster.id))}
+              items={items}
+              chests={chests}
+              stairs={stairs}
+              merchant={heroState?.merchant ?? null}
+              waystone={heroState?.waystone ?? null}
+              totem={heroState?.totem ?? null}
+              graves={heroState?.graves ?? []}
+              projectiles={[]}
+              popups={[]}
+              trackHero={trackHero}
+              trackMonster={trackMonster}
+              trackProjectile={trackProjectile}
+            />
+          )}
+          {surface && overworld && mapTab === 'world' && <OverworldWorldMap overworld={overworld} atlas={atlasOf(welcome.worldId)} hero={me ? { x: me.x, y: me.y } : null} />}
+          <p className="live-map-hint">
+            {overworld ? `Seed ${overworld.seed} · region ${overworld.zoneX + 1},${overworld.zoneY + 1}` : `Floor ${heroState?.floor ?? 1}`} · M or tap to close
+          </p>
         </div>
       )}
       {phase.kind === 'closed' && (
@@ -1350,6 +1763,73 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       )}
       {trophies.length > 0 && <TrophyToast trophy={trophies[0]} onDone={nextTrophy} />}
       <div className="live-top">
+        {overworld && (
+          <div className="live-overworld" onPointerDown={event => event.stopPropagation()}>
+            <OverworldStatus overworld={overworld} hero={overworldHero} me={me} />
+            {surface && overworldHero?.goals && <OverworldGoals goals={overworldHero.goals} />}
+            {surface && <OverworldMinimap overworld={overworld} map={map} explored={vision.explored} heroes={heroes} heroId={welcome.heroId} />}
+            {overworldHero?.power && <PowerChip power={overworldHero.power} onUse={() => progress(room => room.usePower())} />}
+            {overworldHero?.altar && <OverworldAltar altar={overworldHero.altar} onSummon={() => progress(room => room.summon())} />}
+            {overworldHero?.entrance && <OverworldEntrance entrance={overworldHero.entrance} onEnter={() => progress(room => room.enterDungeon())} />}
+            {overworldHero?.bench && (
+              <button type="button" className="primary" onClick={() => setPanel('bench')}>
+                Workbench (X)
+              </button>
+            )}
+            {overworldHero?.locker && (
+              <button type="button" onClick={() => setPanel('locker')}>
+                Personal chest{overworldHero.bench ? '' : ' (X)'}
+              </button>
+            )}
+            {overworldHero?.chest && (
+              <button type="button" onClick={() => setPanel('chest')}>
+                Chest{overworldHero.bench || overworldHero.locker ? '' : ' (X)'}
+              </button>
+            )}
+            {overworldHero?.fire && !overworldHero.bench && (
+              <button type="button" onClick={() => setPanel('fire')}>
+                Cook (X)
+              </button>
+            )}
+            {overworldHero?.shrine && (
+              <button type="button" className="primary" disabled={overworldHero.shrine.readyIn > 0} onClick={() => progress(room => room.pray())}>
+                {overworldHero.shrine.readyIn > 0 ? `Shrine · ${Math.ceil(overworldHero.shrine.readyIn / 60)} min` : 'Pray (X)'}
+              </button>
+            )}
+            {overworldHero?.stone && (
+              <button
+                type="button"
+                className="primary"
+                onClick={() => {
+                  releaseAll()
+                  setStoneOpen(true)
+                }}
+              >
+                Power stone (X)
+              </button>
+            )}
+            {(overworldHero?.atBed || overworldHero?.atDeposit) && (
+              <div className="overworld-actions">
+                {overworldHero.atBed && (
+                  <button type="button" className="primary" onClick={rest}>
+                    {overworldHero.isNight ? 'Sleep (B)' : 'Rest here (B)'}
+                  </button>
+                )}
+                {overworldHero.atDeposit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      releaseAll()
+                      setDepositOpen(true)
+                    }}
+                  >
+                    Deposit (G)
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
         {player && heroState && (
           <div className="live-status" onPointerDown={event => event.stopPropagation()}>
             <StatusBar
@@ -1357,7 +1837,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
               deaths={heroState.deaths}
               floor={heroState.floor}
               floorCount={heroState.floorCount}
-              biome={welcome.biome}
+              region={overworld?.level}
+              biome={surface && overworld && me ? outdoorBiomeAt(overworld.biomes, me.x, me.y) : welcome.biome}
               difficulty={heroState.difficulty}
               onOpenInventory={() => {
                 if (document.pointerLockElement) document.exitPointerLock()
@@ -1434,7 +1915,18 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
                   pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - dy * touchPitchPerPixel)),
                 }
                 const mine = latestHeroes.current.find(hero => hero.id === welcome.heroId)
-                attacking.current.auto = mine !== undefined && !mine.dead && enemyAhead(mine, look.current.yaw, monsterBuffer.latest()?.items.values() ?? [])
+                attacking.current.auto = mine !== undefined && !mine.dead && enemyAhead(mine, look.current.yaw, [...(monsterBuffer.latest()?.items.values() ?? [])].filter(monster => !isNearby(monster.id)))
+                pushInput()
+              }
+            : undefined
+        }
+        onOrbit={
+          overworld && view !== 'first' && !flat
+            ? (dx, dy) => {
+                orbit.current = {
+                  yaw: orbit.current.yaw - dx * orbitYawPerPixel * 1.6,
+                  pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + dy * orbitPitchPerPixel * 1.6)),
+                }
                 pushInput()
               }
             : undefined
@@ -1463,11 +1955,90 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           ))}
         </ul>
       )}
-      {me?.dead && <div className="live-fallen">You fell. Rising at the entrance…</div>}
+      {me?.dead && (
+        <div className="live-fallen">{overworld ? (overworldHero?.hasBed ? 'You fell. Waking up in your bed…' : 'You fell. Waking up at the campfire…') : 'You fell. Rising at the entrance…'}</div>
+      )}
+      {(building || (steering && !mapOpen && !panel)) && <div className={building ? 'build-crosshair' : 'aim-crosshair'} aria-hidden="true" />}
+      {building && overworldHero?.build && (
+        <BuildPalette
+          options={overworldHero.build}
+          selected={building.kind}
+          rotation={building.rotation}
+          valid={ghost?.valid ?? false}
+          onSelect={kind => setBuilding({ ...building, kind })}
+          onRotate={() => setBuilding({ ...building, rotation: (building.rotation + 1) % 4 })}
+          onPlace={place}
+          onDismantle={dismantle}
+          onClose={() => setBuilding(null)}
+        />
+      )}
+      {panel === 'bench' && overworldHero?.bench && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <BenchPanel
+            bench={overworldHero.bench}
+            onCraft={recipeId => progress(room => room.craft(recipeId))}
+            onUpgrade={entryId => progress(room => room.upgrade(entryId))}
+            onClose={() => setPanel(null)}
+          />
+        </div>
+      )}
+      {panel === 'fire' && overworldHero?.fire && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <FirePanel recipes={overworldHero.fire} onCraft={recipeId => progress(room => room.craft(recipeId))} onClose={() => setPanel(null)} />
+        </div>
+      )}
+      {panel === 'chest' && overworldHero?.chest && heroState && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <StoragePanel
+            title="Chest"
+            note="It stays in this world, for everyone who plays here."
+            slots={overworldHero.chest.items}
+            capacity={overworldHero.chest.capacity}
+            backpack={heroState.inventory}
+            onStore={entryId => progress(room => room.storeChest(entryId))}
+            onTake={index => progress(room => room.takeChest(index))}
+            onClose={() => setPanel(null)}
+          />
+        </div>
+      )}
+      {panel === 'locker' && overworldHero?.locker && heroState && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <StoragePanel
+            title="Personal chest"
+            note="Only you can open it or take it down."
+            slots={overworldHero.locker.items}
+            capacity={overworldHero.locker.capacity}
+            backpack={heroState.inventory}
+            onStore={entryId => progress(room => room.storeLocker(entryId))}
+            onTake={index => progress(room => room.takeLocker(index))}
+            onClose={() => setPanel(null)}
+          />
+        </div>
+      )}
+      {stoneOpen && overworldHero?.stone && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <OverworldStone
+            powers={overworldHero.stone}
+            onChoose={(power: HeroPower) => progress(room => room.choosePower(power))}
+            onClose={() => setStoneOpen(false)}
+          />
+        </div>
+      )}
+      {depositOpen && overworldHero && heroState && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <OverworldDeposit
+            hero={overworldHero}
+            backpack={heroState.inventory}
+            onStash={entryId => moveDeposit(room => room.stash(entryId))}
+            onTake={index => moveDeposit(room => room.unstash(index))}
+            onClose={() => setDepositOpen(false)}
+          />
+        </div>
+      )}
       <p className="live-hint">
         {view === 'first' && !flat
           ? 'First person · click to look with the mouse · WASD to move · Shift to run · click or Space to attack · scroll out, V or Esc for third person'
-          : `WASD or arrows to move · Shift to run · Space or click to attack · ${flat ? '' : 'V first person · '}E ability · 1–4 spells · Q R F quick slots · Tab backpack · M map · Esc to leave`}
+          : `WASD or arrows to move · Shift to run · Space or click to attack · ${flat ? '' : 'V first person · '}E ability · 1–4 spells · Q R F quick slots · ${overworld ? `${flat ? '' : 'Mouse to look around, Esc frees it · '}X use · Z power · C build · ` : ''}Tab backpack · M map · Esc to leave`}
       </p>
       {shopOpen && player && heroState?.merchant && (
         <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
@@ -1515,7 +2086,11 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             disabled={false}
             onEquip={(entryId: number, hand?: EquipmentSlot) => act(room => room.equip(entryId, hand))}
             onUnequip={(slot: EquipmentSlot) => act(room => room.unequip(slot))}
-            onUse={(entryId: number) => act(room => room.use(entryId))}
+            onUse={(entryId: number) =>
+              heroState?.inventory.find(entry => entry.id === entryId)?.item.category === 'Food'
+                ? progress(room => room.eat(entryId))
+                : act(room => room.use(entryId))
+            }
             onAssignQuickSlot={(entryId: number, slot: number) => act(room => room.assignQuickSlot(entryId, slot))}
             onLearn={(entryId: number, key: number) => act(room => room.learn(entryId, key))}
             onSpendPoint={(stat: StatPoint) => act(room => room.spendPoint(stat))}
@@ -1526,7 +2101,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             onClose={() => setInventoryOpen(false)}
             portrait={
               <Suspense fallback={null}>
-                <HeroPortrait3D player={player} />
+                <HeroPortrait3D player={player} look={me?.look} />
               </Suspense>
             }
           />
@@ -1534,4 +2109,45 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       )}
     </div>
   )
+}
+
+function crosshairHeading(target: { x: number; y: number } | null, from: { x: number; y: number } | undefined, yaw: number): { x: number; y: number } {
+  if (target && from) {
+    const dx = target.x - from.x
+    const dy = target.y - from.y
+    const distance = Math.hypot(dx, dy)
+    if (distance > 1) return { x: dx / distance, y: dy / distance }
+  }
+  return headingVector(yaw)
+}
+
+function tilesBeyond(neighbours: readonly LiveNeighbour[]): (x: number, y: number) => string | undefined {
+  return (x, y) => {
+    for (const neighbour of neighbours) {
+      const row = neighbour.map[y - neighbour.y]
+      const tile = row?.[x - neighbour.x]
+      if (tile !== undefined) return tile
+    }
+    return undefined
+  }
+}
+
+function nearVeil(map: readonly string[], x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (map[Math.round(y) + dy]?.[Math.round(x) + dx] === 'F') return true
+  return false
+}
+
+function buildReachFor(pitch: number, low: number, high: number): number {
+  const down = Math.max(0, Math.min(1, (pitch - low) / Math.max(0.001, high - low)))
+  return 3.6 - down * 2.2
+}
+
+function canPlace(kind: PieceKind, x: number, y: number, map: string[], pieces: LivePiece[], radius: number): boolean {
+  const symbol = map[y]?.[x]
+  if (symbol === undefined) return false
+  const layer = kind === 'Floor' ? 'ground' : kind === 'Roof' ? 'top' : 'solid'
+  const layerOf = (piece: LivePiece) => (piece.kind === 'Floor' ? 'ground' : piece.kind === 'Roof' ? 'top' : 'solid')
+  if (pieces.some(piece => piece.x === x && piece.y === y && layerOf(piece) === layer)) return false
+  if (kind !== 'Bench' && !pieces.some(piece => piece.kind === 'Bench' && Math.max(Math.abs(piece.x - x), Math.abs(piece.y - y)) <= radius)) return false
+  return layer === 'top' ? !['~', 'L', '#', 'F'].includes(symbol) : symbol === '.'
 }

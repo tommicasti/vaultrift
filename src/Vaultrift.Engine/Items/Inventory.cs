@@ -139,5 +139,5 @@ public sealed class Inventory
             _entries.Remove(entry);
     }
 
-    private static bool IsStackable(ItemInstance item) => item.Definition is PotionDefinition or ScrollDefinition or RuneDefinition;
+    private static bool IsStackable(ItemInstance item) => item.Definition is PotionDefinition or ScrollDefinition or RuneDefinition or MaterialDefinition;
 }

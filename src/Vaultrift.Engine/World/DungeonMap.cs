@@ -14,6 +14,13 @@ public sealed class DungeonMap
         _tiles = (TileType[,])tiles.Clone();
     }
 
+    public bool RoundObstacles { get; set; }
+
+    public Func<Position, TileType?>? Beyond { get; set; }
+
+    public TileType? TileAt(Position position) =>
+        IsInside(position) ? _tiles[position.Y, position.X] : Beyond?.Invoke(position);
+
     public int Width => _tiles.GetLength(1);
 
     public int Height => _tiles.GetLength(0);
@@ -35,6 +42,19 @@ public sealed class DungeonMap
 
     public bool IsLava(Position position) =>
         IsInside(position) && _tiles[position.Y, position.X] == TileType.Lava;
+
+    public bool IsDeepWater(Position position)
+    {
+        if (!IsWater(position))
+            return false;
+
+        for (var dy = -1; dy <= 1; dy++)
+            for (var dx = -1; dx <= 1; dx++)
+                if (!IsWater(new Position(position.X + dx, position.Y + dy)))
+                    return false;
+
+        return true;
+    }
 
     public bool IsWater(Position position) =>
         IsInside(position) && _tiles[position.Y, position.X] == TileType.Water;
@@ -69,8 +89,14 @@ public sealed class DungeonMap
         TileType.CurrentDown => 'v',
         TileType.CurrentLeft => '<',
         TileType.CurrentRight => '>',
+        TileType.Veil => 'F',
+        TileType.Structure => 'B',
+        TileType.Door => 'D',
         _ => throw new ArgumentOutOfRangeException(nameof(tile), tile, "Unknown tile.")
     };
+
+    public bool IsDoor(Position position) =>
+        IsInside(position) && _tiles[position.Y, position.X] == TileType.Door;
 
     public bool IsCrystal(Position position) =>
         IsInside(position) && _tiles[position.Y, position.X] == TileType.Crystal;
@@ -119,6 +145,9 @@ public sealed class DungeonMap
                     'v' => TileType.CurrentDown,
                     '<' => TileType.CurrentLeft,
                     '>' => TileType.CurrentRight,
+                    'F' => TileType.Veil,
+                    'B' => TileType.Structure,
+                    'D' => TileType.Door,
                     var symbol => throw new ArgumentException($"Unknown symbol '{symbol}' at ({x}, {y}).", nameof(rows))
                 };
             }

@@ -20,7 +20,7 @@ public sealed partial class Game
     {
         var front = Player.Position.Move(Player.Facing);
 
-        if (Map.GetTile(front) != TileType.Obstacle || FindLivingEnemyAt(front) is not null)
+        if (!Map.IsInside(front) || Map.GetTile(front) != TileType.Obstacle || FindLivingEnemyAt(front) is not null)
             return false;
 
         Map.SetTile(front, TileType.Floor);
@@ -86,6 +86,7 @@ public sealed partial class Game
     }
 
     private bool CanGrowCrystal(Position tile) =>
+        Map.IsInside(tile) &&
         Map.GetTile(tile) == TileType.Floor &&
         tile != Stairs &&
         tile != Player.Position &&

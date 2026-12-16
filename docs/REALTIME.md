@@ -520,7 +520,7 @@ La predizione conosce anche ciò che blocca l'eroe oltre ai muri: mercante, piet
 - **Deposito dell'account**: 24 posti, dalla schermata iniziale (pulsante Deposit). Si mette un oggetto dello zaino di un eroe e lo prende un altro eroe dell'account. L'equipaggiamento indossato resta sull'eroe. Non si usa mentre l'eroe è in un mondo. Le armi legate all'account si possono depositare, ed è anche l'unico modo per proteggerle dalla morte in Hardcore.
 - Salvataggio: una voce `VaultKind.Deposit` per account (`DepositSave`), nello stesso repository di eroi e mondi.
 
-**Versione del protocollo.** Il benvenuto porta `Protocol` (`RoomHub.Protocol`, ora 2) e il client lo confronta con il suo (`liveProtocol`). Se server e pagina sono di versioni diverse, il client non entra e lo dice ("restart the server, then reload this page"). Senza questo controllo, quando il comando `Input` cambia forma (con la corsa ha preso un parametro in più) il server scarta in silenzio tutti i movimenti: l'eroe fa un passo e torna indietro, come se fosse incollato. Serve anche dopo un deploy, per le schede rimaste aperte con la versione vecchia. Un test controlla che i due numeri coincidano.
+**Versione del protocollo.** Il benvenuto porta `Protocol` (`RoomHub.Protocol`, ora 6) e il client lo confronta con il suo (`liveProtocol`). Se server e pagina sono di versioni diverse, il client non entra e lo dice ("restart the server, then reload this page"). Senza questo controllo, quando il comando `Input` cambia forma (con la corsa ha preso un parametro in più) il server scarta in silenzio tutti i movimenti: l'eroe fa un passo e torna indietro, come se fosse incollato. Serve anche dopo un deploy, per le schede rimaste aperte con la versione vecchia. Un test controlla che i due numeri coincidano.
 
 **Inquadratura.** La telecamera in terza persona torna all'angolo del gioco a turni: `(0, 9,5, 12,5)` dietro e sopra l'eroe, circa 37° sull'orizzonte, invece di `(0, 12, 9)` (circa 53°), che dava una vista quasi dall'alto. Sui telefoni in verticale resta il passaggio graduale verso la vista dall'alto, perché lo schermo stretto mostra poco davanti all'eroe.
 
@@ -541,7 +541,7 @@ La predizione conosce anche ciò che blocca l'eroe oltre ai muri: mercante, piet
 
 ## Pacchetto 5c — armi, mostri, effetti e deposito
 
-**Zanne del Drago.** Sono un pugnale singolo a una mano: un colpo per attacco, come gli altri pugnali. Solo le asce del Drago sono doppie: colpiscono due volte e occupano tutte e due le mani (`IsTwin` e `FillsBothHands`). Senza il secondo colpo l'attacco delle zanne sale a 16 + 3 per tier, come la Lama del Drago. Le zanne già negli zaini cambiano da sole al caricamento, perché le regole e la descrizione vengono dal catalogo e non dal salvataggio.
+**Dragon Fangs.** Sono un pugnale singolo a una mano: un colpo per attacco, come gli altri pugnali. Solo le asce del Drago sono doppie: colpiscono due volte e occupano tutte e due le mani (`IsTwin` e `FillsBothHands`). Senza il secondo colpo l'attacco delle zanne sale a 16 + 3 per tier, come la Lama del Drago. Le zanne già negli zaini cambiano da sole al caricamento, perché le regole e la descrizione vengono dal catalogo e non dal salvataggio.
 
 **Ragni e boss che vibravano.** Il server muove i mostri in modo regolare (simulato tick per tick). Il tremolio veniva dal client e dalla direzione:
 - l'animazione procedurale di carica scuoteva il modello avanti e indietro, e quella di colpo lo scuoteva di lato: ora la carica non scuote e il colpo è una breve spinta all'indietro;

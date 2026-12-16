@@ -1,9 +1,9 @@
-import { Html } from '@react-three/drei'
 import { useFrame } from '@react-three/fiber'
 import { useMemo, useRef, useState } from 'react'
 import { AdditiveBlending, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3 } from 'three'
 import type { TilePosition } from '../api/types'
 import { cell } from './models'
+import { SceneLabel } from './SceneLabel'
 
 export interface Burst3D {
   key: string
@@ -238,11 +238,11 @@ export function LevelUpAura({ burst, x, y }: { burst: Burst3D; x: number; y: num
           <octahedronGeometry args={[1, 0]} />
         </mesh>
       ))}
-      <Html position={[0, 5.4, 0]} center zIndexRange={[20, 0]}>
+      <SceneLabel position={[0, 5.4, 0]} center zIndexRange={[20, 0]}>
         <span className="scene3d-levelup" style={{ animationDelay: `${burst.delayMs}ms`, animationDuration: `${levelUpSeconds * 1000}ms` }}>
           Level up!
         </span>
-      </Html>
+      </SceneLabel>
     </group>
   )
 }

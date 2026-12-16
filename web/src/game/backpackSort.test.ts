@@ -6,7 +6,7 @@ const stored = (name: string, rarity: Rarity) => ({ item: { name, rarity } })
 
 describe('byRarityThenName', () => {
   it('puts the rarest first and orders each rarity by name', () => {
-    const sorted = byRarityThenName([stored('Worn Boots', 'Common'), stored('Zanne del Drago', 'Platinum'), stored('Amber Ring', 'Common'), stored('Gale Ring', 'Rare')])
-    expect(sorted.map(entry => entry.item.name)).toEqual(['Zanne del Drago', 'Gale Ring', 'Amber Ring', 'Worn Boots'])
+    const sorted = byRarityThenName([stored('Worn Boots', 'Common'), stored('Dragon Fangs', 'Platinum'), stored('Amber Ring', 'Common'), stored('Gale Ring', 'Rare')])
+    expect(sorted.map(entry => entry.item.name)).toEqual(['Dragon Fangs', 'Gale Ring', 'Amber Ring', 'Worn Boots'])
   })
 })

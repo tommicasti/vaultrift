@@ -2,20 +2,21 @@ export const visionRadius = 5
 export const revealRadius = 2.5
 
 export type Visibility = (x: number, y: number) => boolean
+export type TileLookup = (x: number, y: number) => string | undefined
 
-function blocksSight(map: string[], x: number, y: number): boolean {
-  const symbol = map[y]?.[x]
+function blocksSight(map: string[], x: number, y: number, lookup?: TileLookup): boolean {
+  const symbol = map[y]?.[x] ?? lookup?.(x, y)
   return symbol === undefined || symbol === '#'
 }
 
-export function clearLine(map: string[], fromX: number, fromY: number, toX: number, toY: number): boolean {
+export function clearLine(map: string[], fromX: number, fromY: number, toX: number, toY: number, lookup?: TileLookup): boolean {
   const steps = Math.max(Math.abs(toX - fromX), Math.abs(toY - fromY)) * 2
 
   for (let step = 1; step < steps; step++) {
     const x = Math.round(fromX + ((toX - fromX) * step) / steps)
     const y = Math.round(fromY + ((toY - fromY) * step) / steps)
 
-    if ((x !== toX || y !== toY) && blocksSight(map, x, y)) return false
+    if ((x !== toX || y !== toY) && blocksSight(map, x, y, lookup)) return false
   }
 
   return true
@@ -63,9 +64,9 @@ function roomsOf(map: string[]): Map<string, number> {
   return rooms
 }
 
-export function visibleTiles(map: string[], originX: number, originY: number, radius = visionRadius): Visibility {
+export function visibleTiles(map: string[], originX: number, originY: number, radius = visionRadius, outdoor = false, lookup?: TileLookup): Visibility {
   const seen = new Set<string>()
-  const rooms = roomsOf(map)
+  const rooms = outdoor ? new Map<string, number>() : roomsOf(map)
   const room = rooms.get(`${originX},${originY}`)
 
   if (room !== undefined) for (const [key, id] of rooms) if (id === room) seen.add(key)
@@ -73,7 +74,7 @@ export function visibleTiles(map: string[], originX: number, originY: number, ra
 
   for (let y = originY - reach; y <= originY + reach; y++)
     for (let x = originX - reach; x <= originX + reach; x++)
-      if (Math.hypot(x - originX, y - originY) <= radius && clearLine(map, originX, originY, x, y)) seen.add(`${x},${y}`)
+      if (Math.hypot(x - originX, y - originY) <= radius && clearLine(map, originX, originY, x, y, lookup)) seen.add(`${x},${y}`)
 
   return (x, y) => seen.has(`${x},${y}`)
 }
@@ -101,7 +102,7 @@ const memories = new Map<string, Set<string>>()
 const maxMemories = 4
 
 const storagePrefix = 'vaultrift.explored.'
-const maxStoredFloors = 40
+const maxStoredFloors = 120
 
 export function layoutKey(gameId: string, floor: number, map: string[]): string {
   let hash = 2166136261
