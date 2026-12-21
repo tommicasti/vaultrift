@@ -10,7 +10,7 @@ export interface RoomHandlers {
   onResumed: (welcome: LiveWelcome) => void
 }
 
-export const liveProtocol = 6
+export const liveProtocol = 7
 export const outdatedMessage = 'The game and the server are different versions: restart the server, then reload this page.'
 
 export const reconnectDelays = [0, 1000, 2000, 3000, 4000, 5000, 5000, 5000]
@@ -127,6 +127,18 @@ export class RoomConnection {
 
   pray(): Promise<LiveOverworldResult> {
     return this.connection.invoke<LiveOverworldResult>('Pray')
+  }
+
+  tend(): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('Tend')
+  }
+
+  acceptQuest(questId: string): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('AcceptQuest', questId)
+  }
+
+  turnInQuest(questId: string): Promise<LiveOverworldResult> {
+    return this.connection.invoke<LiveOverworldResult>('TurnInQuest', questId)
   }
 
   storeLocker(entryId: number): Promise<LiveOverworldResult> {

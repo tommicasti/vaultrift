@@ -1,4 +1,5 @@
 using Vaultrift.Api.Realtime;
+using Vaultrift.Engine.Items;
 using Vaultrift.Engine.Overworld;
 using Vaultrift.Engine.Realtime;
 using Vaultrift.Engine.World;
@@ -128,6 +129,43 @@ public sealed class NearbyZoneTests
     }
 
     [Fact]
+    public void ItemsOnTheGroundOfTheNextZoneAreSentAndBecomeLocalOnceThere()
+    {
+        var (room, world) = Open(42);
+        var size = OverworldRules.ZoneSize;
+        var last = size - 1;
+        var here = new ZoneCoord(OverworldRules.StartZone, OverworldRules.StartZone);
+        var there = new ZoneCoord(here.X + 1, here.Y);
+        var lane = Enumerable.Range(4, last - 8).First(lane => Enumerable.Range(0, 6).All(depth =>
+            Walkable(world.ZoneAt(here).Map, new Position(last - depth, lane)) && Walkable(world.ZoneAt(there).Map, new Position(depth, lane))));
+
+        room.Teleport(Connection, here, new Vector(last - 3, lane));
+        var items = new Dictionary<int, LiveItemView>();
+        FollowItems(items, room, 40);
+        Assert.Contains(there, room.OpenZones());
+
+        var dropped = room.DropIn(there, new Position(3, lane), new ItemInstance(ItemCatalog.Get(OverworldCraft.Wood)));
+        Assert.NotNull(dropped);
+        FollowItems(items, room, 2);
+
+        var seen = Assert.Single(items.Values, item => item.Id == OverworldRoom.NearbyId(1, 0, dropped.Id));
+        Assert.Equal(dropped.Tile.X + size, seen.X);
+        Assert.Equal(dropped.Tile.Y, seen.Y);
+
+        room.SetInput(Connection, HeroInput.Of(1, 0, false), Now);
+        for (var tick = 0; tick < LiveRules.TicksPerSecond * 4 && room.Locate(Connection)?.Zone != there; tick++)
+            FollowItems(items, room, 1);
+        room.SetInput(Connection, HeroInput.Idle, Now);
+        FollowItems(items, room, 1);
+
+        Assert.Equal(there, room.Locate(Connection)?.Zone);
+        var local = Assert.Single(items.Values, item => item.Id == dropped.Id);
+        Assert.Equal(dropped.Tile.X, local.X);
+        Assert.Equal(dropped.Tile.Y, local.Y);
+        Assert.DoesNotContain(items.Values, item => item.Id == OverworldRoom.NearbyId(1, 0, dropped.Id));
+    }
+
+    [Fact]
     public void FarZonesAreClosedAgain()
     {
         var (room, _) = Open(42);
@@ -151,6 +189,18 @@ public sealed class NearbyZoneTests
         for (var tick = 0; tick < ticks; tick++)
             Follow(known, room.Advance(1));
         return known;
+    }
+
+    private static void FollowItems(Dictionary<int, LiveItemView> items, OverworldRoom room, int ticks)
+    {
+        for (var tick = 0; tick < ticks; tick++)
+            foreach (var (_, snapshot) in room.Advance(1))
+                if ((snapshot.NewFloor?.Items ?? snapshot.Items) is { } list)
+                {
+                    items.Clear();
+                    foreach (var item in list)
+                        items[item.Id] = item;
+                }
     }
 
     private static void Follow(Dictionary<int, LiveMonsterView> known, IReadOnlyList<(string ConnectionId, LiveSnapshot Snapshot)> sends)

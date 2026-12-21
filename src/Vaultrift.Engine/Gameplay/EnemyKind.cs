@@ -71,6 +71,12 @@ public sealed record EnemyKind
 
     public bool IsTimid { get; init; }
 
+    public IReadOnlyList<BossMove> Moves { get; init; } = [];
+
+    public double ShotRange { get; init; }
+
+    public bool IsRanged => ShotRange > 0;
+
     public bool RidesCurrents => !IsBoss && !IsStationary;
 
     public bool IsFireproof =>

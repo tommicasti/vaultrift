@@ -111,4 +111,50 @@ public sealed partial class OverworldRoom
 
         return monsters is null && heroes is null ? own : own with { Monsters = monsters ?? own.Monsters, Heroes = heroes ?? own.Heroes };
     }
+
+    private bool ItemsChangedAround(Area area, bool ownChanged)
+    {
+        if (!area.IsSurface)
+            return false;
+
+        var signature = string.Join(';', Around.Select(offset => _areas.TryGetValue(NeighbourKey(area, offset), out var other) ? $"{other.Floor.ItemsVersion}" : "-"));
+
+        if (!ownChanged && signature == area.NearbyItems)
+            return false;
+
+        area.NearbyItems = signature;
+        return true;
+    }
+
+    private IReadOnlyList<LiveItemView> ItemsAround(Area area)
+    {
+        var own = LiveMapper.Items(area.Floor);
+
+        if (!area.IsSurface)
+            return own;
+
+        var size = OverworldRules.ZoneSize;
+        var items = own.ToList();
+
+        foreach (var offset in Around)
+        {
+            if (!_areas.TryGetValue(NeighbourKey(area, offset), out var other))
+                continue;
+
+            foreach (var item in LiveMapper.Items(other.Floor))
+            {
+                var x = item.X + offset.X * size;
+                var y = item.Y + offset.Y * size;
+
+                if (Outside(x, y) < WatchReach)
+                    items.Add(item with { Id = NearbyId(offset.X, offset.Y, item.Id), X = x, Y = y });
+            }
+        }
+
+        return items;
+    }
+
+    private static AreaKey NeighbourKey(Area area, (int X, int Y) offset) =>
+        new(new ZoneCoord(area.Key.Zone.X + offset.X, area.Key.Zone.Y + offset.Y), 0);
 }
+

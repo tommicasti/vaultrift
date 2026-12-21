@@ -10,6 +10,8 @@ import { DeathPuff } from './DeathPuff'
 import { useKitObjects } from './kit'
 import { cell, modelUrls } from './models'
 import { wadingDepth } from './terrainDepth'
+import { isHeld } from '../game/hitStop'
+import { builtOnce, disposeGeometries } from './modelCache'
 
 export type { Impact } from './impact'
 
@@ -42,6 +44,7 @@ interface ActorBaseProps {
   hidden?: boolean
   procedural?: boolean
   track?: () => Tracked
+  heldByHits?: boolean
   posed?: (body: Object3D) => void
   children?: ReactNode
 }
@@ -290,11 +293,11 @@ function GltfActor({ url, ...rest }: ActorBaseProps & { url: string }) {
 }
 
 function BuiltActor({ build, ...rest }: ActorBaseProps & { build: () => Object3D }) {
-  const source = useMemo(() => build(), [build])
+  const source = useMemo(() => builtOnce(build), [build])
   return <ActorBody source={source} clips={[]} {...rest} procedural />
 }
 
-function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, impact, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, look, alive = true, sinking = false, track, posed, children }: ActorBodyProps) {
+function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Walking_A', walkPace, cue, impact, tint, scale = 1, mainHand, offHand, ghostly, hidden, procedural, outfit, look, alive = true, sinking = false, track, heldByHits = false, posed, children }: ActorBodyProps) {
   const weapons = useKitObjects(modelUrls.weapons)
   const root = useRef<Group>(null)
   const pose = useRef<Group>(null)
@@ -344,6 +347,11 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
     })
     glowing.current = found
     flashing.current = false
+    return () => {
+      body.traverse(child => {
+        if (child instanceof Mesh && child.material instanceof MeshToonMaterial) child.material.dispose()
+      })
+    }
   }, [body, tint, ghostly, outfit, styled])
 
   useEffect(() => {
@@ -360,6 +368,7 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
     bone.add(head)
     return () => {
       head.removeFromParent()
+      disposeGeometries(head)
     }
   }, [body, styled, outfit])
 
@@ -546,7 +555,7 @@ function ActorBody({ source, clips: animations, x, y, rotation, idle, walk = 'Wa
       if (walkPace && walking && current.current === actions.get(walk)) current.current.timeScale = Math.min(maxPace, Math.max(minPace, step.speed / walkPace))
     }
 
-    if (!shape.frozen) mixer.update(delta)
+    if (!shape.frozen && !(heldByHits && isHeld(now))) mixer.update(delta)
     posed?.(body)
   })
 

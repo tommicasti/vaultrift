@@ -27,7 +27,7 @@ export function Buildings({ pieces, hideRoofs }: BuildingsProps) {
           rotation={[0, (-piece.rotation * Math.PI) / 2, 0]}
           visible={!(hideRoofs && piece.kind === 'Roof')}
         >
-          {piece.kind === 'Chest' || piece.kind === 'Locker' ? <Piece piece={dungeon.chest} x={0} y={0} scale={1.4} /> : <PieceModel kind={piece.kind} />}
+          {piece.kind === 'Chest' || piece.kind === 'Locker' ? <Piece piece={dungeon.chest} x={0} y={0} scale={1.4} /> : <PieceModel kind={piece.kind} growth={piece.growth} />}
           {piece.kind === 'Locker' && <Padlock />}
           {piece.kind === 'Fire' && <Glow x={0} y={0} color="#ff9a3a" height={0.4} />}
         </group>
@@ -51,7 +51,7 @@ function Padlock() {
   )
 }
 
-export function PieceModel({ kind, ghost }: { kind: PieceKind; ghost?: string }) {
+export function PieceModel({ kind, ghost, growth }: { kind: PieceKind; ghost?: string; growth?: number | null }) {
   const material = useMemo(
     () => (color: string) =>
       ghost ? <meshBasicMaterial color={ghost} transparent opacity={0.45} depthWrite={false} /> : <meshToonMaterial color={color} gradientMap={toonRamp()} />,
@@ -154,6 +154,67 @@ export function PieceModel({ kind, ghost }: { kind: PieceKind; ghost?: string })
             <boxGeometry args={[0.5, 0.25, 0.3]} />
             {material('#7a7a84')}
           </mesh>
+        </group>
+      )
+    case 'Rack':
+      return (
+        <group>
+          {[-1, 1].map(side => (
+            <group key={side} position={[side * cell * 0.38, 0, 0]}>
+              <mesh position={[0, 0.8, -0.25]} rotation={[0.3, 0, 0]} castShadow>
+                <boxGeometry args={[0.12, 1.7, 0.12]} />
+                {material(darkWood)}
+              </mesh>
+              <mesh position={[0, 0.8, 0.25]} rotation={[-0.3, 0, 0]} castShadow>
+                <boxGeometry args={[0.12, 1.7, 0.12]} />
+                {material(darkWood)}
+              </mesh>
+            </group>
+          ))}
+          <mesh position={[0, 1.55, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.06, 0.06, cell * 0.85, 6]} />
+            {material(wood)}
+          </mesh>
+          {[-0.9, -0.3, 0.3, 0.9].map(at => (
+            <mesh key={at} position={[at, 1.2, 0]} castShadow>
+              <boxGeometry args={[0.22, 0.6, 0.06]} />
+              {material('#8a3a2a')}
+            </mesh>
+          ))}
+        </group>
+      )
+    case 'Planter':
+      return (
+        <group>
+          <mesh position={[0, 0.25, 0]} castShadow>
+            <boxGeometry args={[cell * 0.85, 0.5, cell * 0.85]} />
+            {material(plank)}
+          </mesh>
+          <mesh position={[0, 0.51, 0]}>
+            <boxGeometry args={[cell * 0.75, 0.04, cell * 0.75]} />
+            {material('#4a3020')}
+          </mesh>
+          {growth != null && (
+            <group position={[0, 0.5, 0]} scale={0.25 + 0.75 * Math.min(1, growth)}>
+              <mesh position={[0, 0.55, 0]} castShadow>
+                <icosahedronGeometry args={[0.75, 0]} />
+                {material('#3f7a34')}
+              </mesh>
+              {growth >= 1 &&
+                [
+                  [0.45, 0.85, 0.3],
+                  [-0.4, 0.75, 0.35],
+                  [0.1, 1.15, -0.35],
+                  [-0.3, 0.95, -0.4],
+                  [0.5, 0.6, -0.2],
+                ].map(([x, y, z]) => (
+                  <mesh key={`${x}${z}`} position={[x, y, z]}>
+                    <sphereGeometry args={[0.13, 8, 6]} />
+                    {material('#c8283a')}
+                  </mesh>
+                ))}
+            </group>
+          )}
         </group>
       )
     default:

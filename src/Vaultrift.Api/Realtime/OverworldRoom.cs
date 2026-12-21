@@ -68,6 +68,8 @@ public sealed partial class OverworldRoom : ILiveRoom
 
         public int ItemsVersion { get; set; } = -1;
 
+        public string? NearbyItems { get; set; }
+
         public int PiecesVersion { get; set; }
 
         public int? GuardianId { get; set; }
@@ -96,6 +98,8 @@ public sealed partial class OverworldRoom : ILiveRoom
         public bool Arrived { get; set; }
 
         public int SentHeroVersion { get; set; } = -1;
+
+        public WeatherKind Weather { get; set; }
 
         public double HeroSentAt { get; set; } = double.NegativeInfinity;
 
@@ -357,6 +361,9 @@ public sealed partial class OverworldRoom : ILiveRoom
             Watch();
             Unload();
             Proximity();
+            Spoil();
+            Garden();
+            Skies();
             ApplyBoons();
             SaveChanged();
 
@@ -386,6 +393,10 @@ public sealed partial class OverworldRoom : ILiveRoom
 
                 bases[area.Key] = LiveMapper.Snapshot(area.Floor, events.GetValueOrDefault(area.Key) ?? [], items: items) with { Pieces = pieces };
             }
+
+            foreach (var area in _areas.Values)
+                if (ItemsChangedAround(area, bases[area.Key].Items is not null))
+                    bases[area.Key] = bases[area.Key] with { Items = ItemsAround(area) };
 
             foreach (var member in _members.Values)
             {
@@ -625,6 +636,8 @@ public sealed partial class OverworldRoom : ILiveRoom
                     }
                     if (kind?.Id == "mimic")
                         FeatsOf(slayer).Mimics++;
+                    if (kind is not null)
+                        Hunted(slayer, kind.Id);
                     break;
                 case MonsterHit { Result.IsCritical: true } critical when MemberOf(critical.HeroId) is { } striker:
                     FeatsOf(striker).Crits++;

@@ -12,6 +12,8 @@ public sealed class OverworldSession
     private const int CachedZones = 40;
     private const int MaxWarming = 16;
 
+    private static readonly IReadOnlySet<string> EmptyGoals = new SortedSet<string>();
+
     private readonly SortedSet<string> _bosses = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, OverworldBed> _beds = [];
     private readonly Dictionary<int, ZoneState> _zones = [];
@@ -22,6 +24,9 @@ public sealed class OverworldSession
     private readonly Dictionary<string, long> _guardians = new(StringComparer.Ordinal);
     private readonly Dictionary<Guid, long> _fed = [];
     private readonly Dictionary<(Guid Hero, int Zone), long> _prayers = [];
+    private readonly Dictionary<Guid, SortedSet<string>> _goals = [];
+    private readonly Dictionary<(Guid Hero, string Item), long> _pantry = [];
+    private readonly Dictionary<(Guid Hero, string Quest), QuestSave> _quests = [];
     private readonly Dictionary<ZoneCoord, Zone> _cache = [];
     private readonly Queue<ZoneCoord> _cacheOrder = new();
     private readonly Dictionary<ZoneCoord, Task<Zone>> _warming = [];
@@ -96,6 +101,15 @@ public sealed class OverworldSession
         foreach (var prayer in save.Prayers ?? [])
             world._prayers[(prayer.Hero, prayer.Zone)] = prayer.ReadyAt;
 
+        foreach (var goals in save.Goals ?? [])
+            world._goals[goals.Hero] = new SortedSet<string>(goals.Done, StringComparer.Ordinal);
+
+        foreach (var food in save.Pantry ?? [])
+            world._pantry[(food.Hero, food.Item)] = food.SpoilsAt;
+
+        foreach (var quest in save.Quests ?? [])
+            world._quests[(quest.Hero, quest.Quest)] = quest;
+
         return world;
     }
 
@@ -123,7 +137,10 @@ public sealed class OverworldSession
             _heroPowers.Count > 0 ? [.. _heroPowers.Values] : null,
             _guardians.Count > 0 ? _guardians.Select(pair => new GuardianSave(pair.Key, pair.Value)).ToList() : null,
             _fed.Select(pair => new FedSave(pair.Key, pair.Value)).ToList() is { Count: > 0 } fed ? fed : null,
-            _prayers.Where(pair => pair.Value > PlaySeconds).Select(pair => new PrayerSave(pair.Key.Hero, pair.Key.Zone, pair.Value)).ToList() is { Count: > 0 } prayers ? prayers : null);
+            _prayers.Where(pair => pair.Value > PlaySeconds).Select(pair => new PrayerSave(pair.Key.Hero, pair.Key.Zone, pair.Value)).ToList() is { Count: > 0 } prayers ? prayers : null,
+            _goals.Where(pair => pair.Value.Count > 0).Select(pair => new GoalSave(pair.Key, [.. pair.Value])).ToList() is { Count: > 0 } goals ? goals : null,
+            _pantry.Select(pair => new PantrySave(pair.Key.Hero, pair.Key.Item, pair.Value)).ToList() is { Count: > 0 } pantry ? pantry : null,
+            _quests.Count > 0 ? [.. _quests.Values] : null);
 
     public VaultEntry ToEntry(DateTimeOffset now) => new(Id, AccountId, VaultKind.Overworld, ToSave().ToJson(), CreatedAt, now);
 
@@ -277,6 +294,62 @@ public sealed class OverworldSession
     public bool IsHungry(Guid hero) => SinceMeal(hero) >= OverworldCraft.HungryAfter;
 
     public bool IsStarving(Guid hero) => SinceMeal(hero) >= OverworldCraft.StarvingAfter;
+
+    public IReadOnlySet<string> GoalsOf(Guid hero) => _goals.TryGetValue(hero, out var done) ? done : EmptyGoals;
+
+    public bool ReachGoal(Guid hero, string goal)
+    {
+        if (!_goals.TryGetValue(hero, out var done))
+            _goals[hero] = done = new SortedSet<string>(StringComparer.Ordinal);
+
+        return done.Add(goal);
+    }
+
+    public QuestSave? QuestOf(Guid hero, string quest) => _quests.TryGetValue((hero, quest), out var found) ? found : null;
+
+    public IReadOnlyList<QuestSave> QuestsOf(Guid hero) => _quests.Values.Where(quest => quest.Hero == hero).ToList();
+
+    public bool AcceptQuest(Guid hero, string quest)
+    {
+        if (_quests.ContainsKey((hero, quest)))
+            return false;
+
+        _quests[(hero, quest)] = new QuestSave(hero, quest, 0, false);
+        return true;
+    }
+
+    public bool AdvanceQuest(Guid hero, string quest, int needed)
+    {
+        if (!_quests.TryGetValue((hero, quest), out var found) || found.Done || found.Count >= needed)
+            return false;
+
+        _quests[(hero, quest)] = found with { Count = found.Count + 1 };
+        return true;
+    }
+
+    public bool FinishQuest(Guid hero, string quest)
+    {
+        if (!_quests.TryGetValue((hero, quest), out var found) || found.Done)
+            return false;
+
+        _quests[(hero, quest)] = found with { Done = true };
+        return true;
+    }
+
+    public long? SpoilsAt(Guid hero, string item) => _pantry.TryGetValue((hero, item), out var at) ? at : null;
+
+    public long Stock(Guid hero, string item, int lifeSeconds)
+    {
+        if (!_pantry.TryGetValue((hero, item), out var at))
+            _pantry[(hero, item)] = at = PlaySeconds + lifeSeconds;
+
+        return at;
+    }
+
+    public void Empty(Guid hero, string item) => _pantry.Remove((hero, item));
+
+    public IReadOnlyList<(Guid Hero, string Item)> Spoiled() =>
+        _pantry.Where(pair => pair.Value <= PlaySeconds).Select(pair => pair.Key).ToList();
 
     public bool IsFed(Guid hero) => _fed.TryGetValue(hero, out var until) && until > PlaySeconds;
 

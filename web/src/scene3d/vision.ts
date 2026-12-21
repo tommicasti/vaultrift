@@ -143,10 +143,44 @@ function save(key: string, map: string[], seen: ReadonlySet<string>) {
   }
 }
 
+const saveDelayMs = 1500
+const pending = new Map<string, { map: string[]; seen: ReadonlySet<string> }>()
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let flushOnLeave = false
+
+export function flushExplored(only?: string) {
+  for (const [key, entry] of [...pending]) {
+    if (only !== undefined && key !== only) continue
+    pending.delete(key)
+    save(key, entry.map, entry.seen)
+  }
+  if (pending.size === 0 && saveTimer !== null) {
+    clearTimeout(saveTimer)
+    saveTimer = null
+  }
+}
+
+function saveLater(key: string, map: string[], seen: ReadonlySet<string>) {
+  pending.set(key, { map, seen })
+  if (!flushOnLeave && typeof window !== 'undefined') {
+    flushOnLeave = true
+    window.addEventListener('pagehide', () => flushExplored())
+  }
+  if (saveTimer === null)
+    saveTimer = setTimeout(() => {
+      saveTimer = null
+      flushExplored()
+    }, saveDelayMs)
+}
+
 export function remember(key: string, map: string[], visible: Visibility): ReadonlySet<string> {
   let seen = memories.get(key)
   if (!seen) {
-    if (memories.size >= maxMemories) memories.delete(memories.keys().next().value as string)
+    if (memories.size >= maxMemories) {
+      const oldest = memories.keys().next().value as string
+      flushExplored(oldest)
+      memories.delete(oldest)
+    }
     seen = load(key, map)
     memories.set(key, seen)
   }
@@ -158,7 +192,7 @@ export function remember(key: string, map: string[], visible: Visibility): Reado
 
   if (next.size !== seen.size) {
     memories.set(key, next)
-    save(key, map, next)
+    saveLater(key, map, next)
     return next
   }
 

@@ -116,3 +116,10 @@ public sealed record MonsterEnvenomed(int HeroId, int MonsterId, int Damage, int
 public sealed record LiveExoticTriggered(int HeroId, ExoticPower Power, int? MonsterId = null, int Amount = 0) : LiveEvent;
 
 public sealed record LiveRewardGranted(int HeroId, string ItemName, bool Stashed, RewardKind Kind = RewardKind.New, string? ItemId = null) : LiveEvent;
+
+public sealed record BossMoveTelegraphed(int MonsterId, BossMove Move, double FromX, double FromY, double ToX, double ToY, double Radius, double Seconds) : LiveEvent;
+
+public sealed record BossMoveLanded(int MonsterId, BossMove Move, double X, double Y) : LiveEvent;
+
+public sealed record BossEnraged(int MonsterId) : LiveEvent;
+

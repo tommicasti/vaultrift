@@ -23,7 +23,9 @@ public enum PieceKind
     Chest,
     Fire,
     Bench,
-    Locker
+    Locker,
+    Rack,
+    Planter
 }
 
 public enum PieceLayer
@@ -36,7 +38,8 @@ public enum PieceLayer
 public enum CraftStation
 {
     Bench,
-    Fire
+    Fire,
+    Rack
 }
 
 public sealed record Cost(string ItemId, int Quantity);
@@ -78,6 +81,11 @@ public static class OverworldCraft
     public const string Berries = "food-berries";
     public const double BerryChance = 0.3;
     public const string Roast = "food-roast";
+    public const string Rotten = "res-rotten-food";
+    public const string DriedMeat = "food-dried-meat";
+    public const int GrowSeconds = 10 * 60;
+    public const int PlantCost = 2;
+    public const int PlanterYield = 5;
     public const string Pickaxe = "tool-pickaxe";
 
     public const int BuildRadius = 10;
@@ -91,6 +99,13 @@ public static class OverworldCraft
     public const double FlintChance = 0.35;
     public const double MeatChance = 0.15;
 
+    public static IReadOnlyDictionary<string, int> ShelfLife { get; } = new Dictionary<string, int>(StringComparer.Ordinal)
+    {
+        [RawMeat] = 15 * 60,
+        [Berries] = 25 * 60,
+        [Roast] = 45 * 60,
+    };
+
     public static IReadOnlyList<MaterialDefinition> Items { get; } =
     [
         Resource(Wood, "Wood", "From trees. Builds almost everything."),
@@ -103,9 +118,11 @@ public static class OverworldCraft
         Resource(BronzeBar, "Bronze Bar", "Copper and tin, worked at the bench.", Rarity.Rare),
         Resource(IronBar, "Iron Bar", "Iron ore, worked at the bench.", Rarity.Rare),
         Resource(SteelBar, "Steel Bar", "Iron ore and coal, worked at the bench.", Rarity.Epic),
-        new MaterialDefinition(RawMeat, "Raw Meat", Rarity.Common, MaterialKind.Food, "Eat it to stop the hunger, or cook it at a fire for a real meal."),
-        new MaterialDefinition(Berries, "Berries", Rarity.Common, MaterialKind.Food, "A handful from the forest. Takes the edge off hunger."),
-        new MaterialDefinition(Roast, "Roast Meat", Rarity.Rare, MaterialKind.Food, "Well fed for 10 minutes: 10% less damage and slow healing."),
+        new MaterialDefinition(RawMeat, "Raw Meat", Rarity.Common, MaterialKind.Food, "Eat it to stop the hunger, or cook it at a fire for a real meal. Goes bad after 15 minutes in a backpack."),
+        new MaterialDefinition(Berries, "Berries", Rarity.Common, MaterialKind.Food, "A handful from the forest. Takes the edge off hunger. Goes bad after 25 minutes in a backpack."),
+        new MaterialDefinition(Roast, "Roast Meat", Rarity.Rare, MaterialKind.Food, "Well fed for 10 minutes: 10% less damage and slow healing. Goes bad after 45 minutes in a backpack."),
+        new MaterialDefinition(DriedMeat, "Dried Meat", Rarity.Common, MaterialKind.Food, "Raw meat dried on a rack. As filling as raw meat, and it never goes bad."),
+        new MaterialDefinition(Rotten, "Rotten Food", Rarity.Common, MaterialKind.Resource, "Food left too long in a backpack. Good for nothing: throw it away. Food kept in a chest does not go bad."),
         new MaterialDefinition(Pickaxe, "Pickaxe", Rarity.Rare, MaterialKind.Tool, "Keep it in your backpack: rocks give ore.")
     ];
 
@@ -119,7 +136,9 @@ public static class OverworldCraft
         new(PieceKind.Chest, "Chest", [new(Wood, 6)]),
         new(PieceKind.Fire, "Fire", [new(Stone, 3), new(Wood, 2)]),
         new(PieceKind.Bench, "Workbench", [new(Wood, 10)]),
-        new(PieceKind.Locker, "Personal Chest", [new(Wood, 6), new(Stone, 2)])
+        new(PieceKind.Locker, "Personal Chest", [new(Wood, 6), new(Stone, 2)]),
+        new(PieceKind.Rack, "Drying Rack", [new(Wood, 6)]),
+        new(PieceKind.Planter, "Planter", [new(Wood, 3), new(Stone, 2)])
     ];
 
     public static IReadOnlyList<Recipe> Recipes { get; } = BuildRecipes();
@@ -220,7 +239,8 @@ public static class OverworldCraft
             new("iron-bar", IronBar, 1, [new(IronOre, 2)], "spider-queen"),
             new("steel-bar", SteelBar, 1, [new(IronOre, 2), new(Coal, 1)], "frost-yeti"),
             new("lantern-bronze", ItemCatalog.LanternBronze, 1, [new(BronzeBar, 2), new(Wood, 1)], "troll"),
-            new("roast", Roast, 1, [new(RawMeat, 1)], null, CraftStation.Fire)
+            new("roast", Roast, 1, [new(RawMeat, 1)], null, CraftStation.Fire),
+            new("dried-meat", DriedMeat, 1, [new(RawMeat, 2)], null, CraftStation.Rack)
         };
 
         foreach (var material in Enum.GetValues<GearMaterial>())

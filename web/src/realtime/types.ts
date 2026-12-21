@@ -78,13 +78,20 @@ export interface LiveOverworld {
   features?: LiveFeature[] | null
 }
 
-export type PieceKind = 'Floor' | 'Wall' | 'Door' | 'Roof' | 'Bed' | 'Chest' | 'Fire' | 'Bench' | 'Locker'
+export type PieceKind = 'Floor' | 'Wall' | 'Door' | 'Roof' | 'Bed' | 'Chest' | 'Fire' | 'Bench' | 'Locker' | 'Rack' | 'Planter'
 
 export interface LivePiece {
   kind: PieceKind
   x: number
   y: number
   rotation: number
+  growth?: number | null
+}
+
+export interface LivePlanter {
+  state: 'Empty' | 'Growing' | 'Ripe'
+  ripeIn: number
+  berries: number
 }
 
 export interface LiveCost {
@@ -102,7 +109,7 @@ export interface LiveRecipe {
   unlocked: boolean
   requires?: string | null
   canCraft: boolean
-  station: 'Bench' | 'Fire'
+  station: 'Bench' | 'Fire' | 'Rack'
 }
 
 export interface LiveUpgrade {
@@ -227,6 +234,26 @@ export interface LiveOverworldHero {
   locker?: LiveStorage | null
   shrine?: { readyIn: number } | null
   goals?: LiveGoal[] | null
+  goalChapter?: string | null
+  pantry?: { itemId: string; spoilsIn: number }[] | null
+  weather?: string | null
+  fireOut?: string | null
+  rack?: LiveRecipe[] | null
+  planter?: LivePlanter | null
+  quests?: LiveQuest[] | null
+}
+
+export interface LiveQuest {
+  id: string
+  giver: 'Merchant' | 'Altar'
+  title: string
+  objective: string
+  count: number
+  needed: number
+  coins: number
+  experience: number
+  state?: 'Available' | 'Active' | 'Ready' | null
+  giverNear: boolean
 }
 
 export interface LiveGoal {
@@ -334,7 +361,7 @@ export type AttackStyle = 'Strike' | 'Stab' | 'Sweep' | 'Thrust' | 'Shoot' | 'Ca
 export interface LiveProjectile {
   id: number
   ownerId: number
-  kind: 'Arrow' | 'Spell'
+  kind: 'Arrow' | 'Spell' | 'Bolt'
   x: number
   y: number
   facing: number
@@ -358,6 +385,7 @@ export interface LiveMonster {
   moving: boolean
   burning: boolean
   frozen: boolean
+  enraged?: boolean
 }
 
 export type LiveEventType =
@@ -366,6 +394,9 @@ export type LiveEventType =
   | 'MonsterSlain'
   | 'MonsterWoke'
   | 'MonsterWindup'
+  | 'BossMoveTelegraphed'
+  | 'BossMoveLanded'
+  | 'BossEnraged'
   | 'HeroHit'
   | 'HeroFell'
   | 'HeroRespawned'
@@ -440,6 +471,9 @@ export interface LiveEvent {
   tile?: string
   phase?: number
   reason?: string
+  toX?: number
+  toY?: number
+  seconds?: number
 }
 
 export interface LiveSnapshot {

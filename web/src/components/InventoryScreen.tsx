@@ -42,6 +42,7 @@ interface InventoryScreenProps {
   onPreview: (entryId: number, hand?: EquipmentSlot) => Promise<StatsPreview>
   onClose: () => void
   portrait?: ReactNode
+  spoilsIn?: Readonly<Record<string, number>>
 }
 
 const notWearable = new Set(['Potion', 'Scroll', 'Rune'])
@@ -82,6 +83,7 @@ export function InventoryScreen({
   onPreview,
   onClose,
   portrait,
+  spoilsIn,
 }: InventoryScreenProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [sort, setSort] = useState<BackpackSort>(loadBackpackSort)
@@ -381,6 +383,7 @@ export function InventoryScreen({
           key={selected?.id ?? 'none'}
           onPreviewHand={setPreviewHand}
           entry={selected}
+          spoilsIn={selected ? spoilsIn?.[selected.item.id] : undefined}
           equippedSlot={selectedSlot}
           playerClassId={player.classId}
           playerLevel={player.level}
@@ -408,6 +411,7 @@ export function InventoryScreen({
 
 interface ItemDetailsProps {
   entry?: InventoryEntryState
+  spoilsIn?: number
   equippedSlot?: EquipmentSlot
   playerClassId?: string
   playerLevel: number
@@ -442,6 +446,7 @@ function ItemDetails({
   onDiscard,
   onMark,
   onPreviewHand,
+  spoilsIn,
 }: ItemDetailsProps) {
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
@@ -497,6 +502,7 @@ function ItemDetails({
             {describeEffect(effect)}
           </div>
         ))}
+        {isFood && spoilsIn !== undefined && <div className="item-effect item-spoils">{spoilsIn > 60 ? `Goes bad in ${Math.ceil(spoilsIn / 60)} min` : 'Goes bad any moment'}</div>}
         {item.description && <p className="item-description">{item.description}</p>}
       </div>
       <div className="item-actions">

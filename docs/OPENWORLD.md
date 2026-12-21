@@ -398,3 +398,193 @@ Rimandato: gli oggetti a terra delle zone vicine. Il client li raccoglie per id,
 
 Salvataggi: nessun cambiamento.
 
+## Correzioni: correre e attaccare, casse
+
+| Problema | Causa | Correzione |
+|---|---|---|
+| Correndo non si attacca | Regola voluta (`LiveFloor.UpdateHero`: `input.Attack && !sprinting`), anche nel client che non faceva partire il colpo | Si attacca anche correndo. Finché l'attacco è premuto la corsa si sospende (velocità normale, animazione di camminata), poi riprende: come in Valheim, e senza scappare a ×1,6 tirando frecce. Client e predizione fanno lo stesso calcolo |
+| Le casse non si aprono | 1) correndo verso la cassa l'attacco veniva scartato (0 su 32 nella simulazione); 2) la cassa si apriva solo se `AutoAim` non trovava mostri entro la portata dell'arma: con arco e bastone la portata è il tiro intero, quindi bastava un mostro in vista (le guardie delle rovine) per tirare invece di aprire (22 su 32) | La cassa si apre se nessun mostro è a portata di mano (`FoeAtHand`: entro 1,3 caselle, la stessa distanza per aprire). Simulazione su 32 casse attorno all'inizio: cavaliere 30, arciere 28, mago 29, di corsa 28; le restanti hanno una guardia sopra la cassa, che si combatte prima |
+
+Test: `LiveFloorTests.ASprintingHeroAttacksAndSlowsToAWalkWhileSwinging` (sostituisce `ASprintingHeroCannotAttack`), `LiveDungeonTests.AnArcherOpensAChestEvenWithAMonsterInBowRange` (fallisce con la regola vecchia), `LiveDungeonTests.AMonsterAtTheChestIsFoughtFirst`.
+
+Salvataggi e protocollo: nessun cambiamento.
+
+## Impostazioni, contatore F3, sensazione dei colpi e suoni
+
+Solo client: server, protocollo (6) e salvataggi non cambiano. Le tecniche di sensazione dei colpi e di audio seguono le skill `game-feel` e `audio-design` della raccolta `gamedev-skills/awesome-gamedev-agent-skills` (Apache 2.0), adattate al codice esistente.
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Impostazioni | `game/settings.ts` · `components/SettingsPanel.tsx` · pulsante ⚙ in `HeaderToggles` | Volume generale, effetti e ambiente; velocità della visuale (0,3×–2,5×); asse verticale invertito; forza del tremolio (0 = spento, fino a 150%); contatore prestazioni. Salvate nel browser (`vaultrift.settings`), valori fuori scala o rotti tornano ai predefiniti. Chi ascolta (audio, camera) riceve il cambio anche se il browser rifiuta il salvataggio |
+| Volume in decibel | `settings.sliderGain` | Il cursore va da −40 dB a 0 dB invece che lineare: a metà corsa il volume è un decimo, come lo sente l'orecchio |
+| Visuale | `settings.lookDelta` in `LiveGame` | Sensibilità e inversione valgono per mouse bloccato (terza e prima persona), trascinamento col mouse e trascinamento sul telefono |
+| Contatore F3 | `scene3d/FrameStats.tsx` · `frameStatsMath.ts` | F3 (o la casella nelle impostazioni) mostra FPS, ms medi e peggiori, chiamate di disegno, triangoli, geometrie e texture, mediati su mezzo secondo. I contatori di three.js si azzerano a mano a inizio fotogramma perché il look dipinto disegna più passaggi per fotogramma |
+| Tremolio | `game/shake.ts` | Il sistema a "trauma" che c'era resta; ora è moltiplicato dall'impostazione e ogni colpo andato a segno dà una piccola scossa (prima solo critici e uccisioni) |
+| Pausa sul colpo | `game/hitStop.ts` · `Actor heldByHits` | Quando colpisci si ferma per un istante anche l'animazione del tuo eroe, non solo quella del mostro: 55 ms colpo, 110 critico, 90 uccisione, 160 boss. Colpi sovrapposti prendono il massimo, non la somma, con tetto a 160 ms |
+| Numeri del danno | `game/feel.ts` · `live.css` (`live-pop`) | Entrano con un rimbalzo, sono più grandi quanto più vita tolgono (×0,9–1,7, critici ×1,2) e si spostano di lato a caso fino a 22 px per non sovrapporsi. Con "riduci movimento" del sistema tornano alla salita semplice |
+| Valori di sensazione | `game/feel.ts` | Tutti i numeri (pause, scosse, dimensioni) in un unico oggetto `feel`, da regolare giocando |
+| Canali audio | `game/sounds.ts` | Generale → effetti e ambiente separati; l'ambiente passa da un nodo di abbassamento |
+| Variazione | `soundscape.vary` | Ogni effetto cambia a caso tono (±6%) e volume (±12%), così colpi ripetuti non suonano tutti uguali. Monete e livello restano intonati |
+| Passi | `LiveScene Footsteps` · `soundscape.surfaceFor` · `walkOn` | Un passo ogni 1,15 caselle (1,55 di corsa, riconosciuta dalla velocità reale), con suono diverso per erba, fango, neve, pietra, sabbia, cenere, acqua e legno. Il salto di 60 caselle al cambio di zona non conta come cammino |
+| Ambiente | `soundscape.ambienceFor` · `sounds.setAmbience` | Vento filtrato che ondeggia, più versi a caso: uccelli di giorno e grilli e gufi di notte nel bosco, rane nella palude, ululati del vento sulla neve, scoppiettii sul vulcano, gocce e ronzio basso al chiuso. Cambiando bioma o ora i due ambienti si sfumano in 1,5 s; con la scheda nascosta i versi si fermano |
+| Abbassamento in combattimento | `sounds.duckAmbience` | Quando colpisci o vieni colpito l'ambiente scende al 35% in 0,12 s, resta 0,6 s e risale in 1,8 s |
+
+Tutti i suoni sono sintetizzati con Web Audio: nessun file audio da scaricare o da licenziare.
+
+Test: `settings.test.ts`, `shake.test.ts`, `hitStop.test.ts`, `feel.test.ts`, `soundscape.test.ts`, `frameStatsMath.test.ts` (28 test nuovi). Pannello e motore audio provati anche in Chrome con una pagina di prova temporanea (non consegnata): nessun errore su 13 ambienti, 8 superfici, 13 effetti, abbassamento e muto.
+
+## Oggetti oltre il confine, obiettivi a capitoli, cibo che si guasta, test del confine
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Oggetti a terra vicini | `OverworldRoom.Nearby.ItemsAround` · `ItemsChangedAround` | La lista degli oggetti a terra di una zona aggiunge quelli delle zone accanto entro 44 caselle dal bordo, con posizione nel sistema di coordinate della zona e id codificato come i mostri (`NearbyId`). La lista parte solo quando cambia: oltre alla versione della zona si guarda una firma con le versioni delle zone vicine aperte, così un oggetto caduto oltre il confine, o una zona vicina che si apre o si chiude, fa ripartire la lista. Raccogliere resta automatico e per vicinanza sul server, quindi nessun comando cambia. Il client li disegna dove arrivano; al passaggio la lista nuova li porta come oggetti locali |
+| Protocollo | `RoomHub.Protocol` · `liveProtocol` | 7 |
+| Obiettivi che restano fatti | `OverworldSession.GoalsOf` · `ReachGoal` · `OverworldSave.Goals` | Un obiettivo raggiunto si salva nel mondo per quell'eroe e resta fatto anche se la condizione sparisce (seta consumata dall'altare, pasto finito) |
+| Capitolo "Survival" | `OverworldRoom.Views.Goals` | Legna, banco, **attrezzo di selce**, rifugio, letto, pasto cotto. Prima il terzo obiettivo era "craftare un piccone", ma la ricetta del piccone richiede il troll già battuto: non si poteva fare a quel punto. La selce non chiede boss |
+| Capitolo "The forest troll" | `OverworldRoom.Views.Goals` | Si apre quando il primo è completo: seta di ragno (5), Grotta Fungina (reliquia), troll battuto, potere Woodland Stride, piccone, bronzo, armatura di bronzo indossata. Nomi di boss, dungeon, offerta e reliquia vengono dal catalogo, non scritti a mano. Battere il troll spunta anche i passi che ci hanno portato |
+| Capitolo nell'interfaccia | `LiveOverworldHero.GoalChapter` · `OverworldGoals chapter` | Il titolo del riquadro mostra il capitolo invece della parola fissa "Survival" |
+| Cibo che si guasta | `OverworldCraft.ShelfLife` · `OverworldRoom.Survival.Spoil` · `OverworldSession.Stock/Empty/SpoilsAt` · `OverworldSave.Pantry` | Carne cruda 15 minuti di gioco, bacche 25, arrosto 45. La scadenza è per tipo di cibo nello zaino di ogni eroe: parte quando ne prendi e non ne avevi, resta la più vecchia se ne aggiungi, alla scadenza tutto quel cibo diventa Rotten Food. Il cibo in una cassa non si guasta: togliendolo dallo zaino la scadenza si cancella e riparte da fresca quando lo riprendi. Niente timestamp sui singoli oggetti: `ItemInstance` è condiviso da tutto il motore |
+| Cibo marcio | `OverworldCraft.Rotten` | Risorsa, non cibo: mangiarlo risponde "It has gone bad. Throw it away." |
+| Freschezza nello zaino | `LiveOverworldHero.Pantry` · `InventoryScreen spoilsIn` | Selezionando un cibo lo zaino mostra "Goes bad in N min"; il registro avvisa quando qualcosa è andato a male |
+| Test del confine nel browser | `e2e/openworld.e2e.ts` | Entra nel mondo (seme 42), cammina verso sud e legge dal websocket la sequenza delle zone: deve essere esattamente zona iniziale → zona accanto, senza ritorno. Dalla posizione di partenza tutte e quattro le direzioni escono in 7–8 secondi (verificato sul server) |
+
+Salvataggi: due campi nuovi facoltativi (`Goals`, `Pantry`) in fondo a `OverworldSave`, versione sempre 1. Un salvataggio vecchio si carica come prima; un salvataggio senza obiettivi né cibo si scrive identico a prima (i campi vuoti non compaiono).
+
+Test: `NearbyZoneTests.ItemsOnTheGroundOfTheNextZoneAreSentAndBecomeLocalOnceThere`, `GoalTests` (4), `SpoilageTests` (7), e2e del confine.
+
+## Capitoli per bioma, meteo, rastrelliera e fioriera
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Capitoli dei biomi | `OverworldRoom.Goals` (file nuovo, gli obiettivi escono da `Views`) | Dopo "Survival" c'è un capitolo per ogni passo di `OverworldProgress.Steps`, generato dai dati: raggiungi il bioma (non per il bosco) → raccogli N offerte (N dall'altare, `OverworldCatalog.Offerings`) → reliquia del dungeon → boss → potere → obiettivi di equipaggiamento sbloccati da quel boss. Titoli e suggerimenti usano i nomi del catalogo (boss, dungeon, mostri, offerte, poteri): se cambiano i dati, cambiano gli obiettivi |
+| Obiettivi di equipaggiamento | `OverworldRoom.Goals` | Bosco: piccone, bronzo, armatura di bronzo. Palude: ferro, arma di ferro impugnata. Neve: acciaio, armatura d'acciaio. Castello: un pezzo portato a epico. Deserto: entrare nel vulcano |
+| Id stabili | `ForestGoalIds` | Il bosco tiene gli id del giro prima (`silk`, `grotto`, `troll`, `stride`); gli altri biomi usano il nome del bioma in inglese come prefisso (`swamp-boss`, `snow-steel` …). L'ultimo capitolo resta visibile quando è finito |
+| Meteo | `Engine/Overworld/OverworldWeather` | Funzione pura di seme del mondo, ora di gioco e bioma, a finestre di 4 minuti: niente da salvare, e tutti nel mondo vedono lo stesso cielo. Probabilità per bioma: palude 50%, neve 45%, castello 35%, bosco e vulcano 30%, deserto 20%. Tipo per bioma: pioggia (bosco, palude, castello), neve, tempesta di sabbia, cenere |
+| Effetti sul gioco | `OverworldRoom.Survival.Doused/Roofed` · `Views` | Con pioggia o neve un fuoco non cuoce se non ha un tetto entro una casella ("Build a roof over it to cook"); la tempesta di sabbia accorcia la vista a 9 caselle |
+| Aggiornamento | `OverworldRoom.Skies` · `Member.Weather` | Il riquadro dell'eroe parte solo quando cambia: se cambia il meteo sotto l'eroe (finestra nuova o un altro bioma) l'eroe viene "toccato" e il client lo riceve |
+| Aspetto | `scene3d/weatherLook.ts` · `Precipitation.tsx` · `LiveScene` | Nebbia più vicina e tinta del colore del tempo, luce più bassa, particelle attorno all'eroe in un solo oggetto (una chiamata di disegno): strisce di pioggia, fiocchi lenti di neve, sabbia orizzontale, cenere. Metà particelle sui dispositivi deboli. La nebbia sfuma da sola (`MoodBlend`) |
+| Suono | `soundscape.ambienceFor(..., weather)` · `sounds` | Pioggia: fruscio continuo e niente uccelli; tempesta di sabbia: vento forte; neve: vento più freddo; cenere: scoppiettii più fitti. Al chiuso nessun cambio |
+| Interfaccia | `OverworldHud` · `FirePanel` | Icona del tempo accanto a giorno/notte (spiegazione nel tooltip); il pannello del fuoco dice perché non cuoce |
+| Rastrelliera | `PieceKind.Rack` · `CraftStation.Rack` · `RackPanel` | 6 legna. 2 carne cruda → 1 Dried Meat: sazia come la carne cruda e non si guasta mai (non è in `ShelfLife`) |
+| Fioriera | `PieceKind.Planter` · `OverworldRoom.Tend` · hub `Tend` | 3 legna e 2 pietra. Tasto X: con 2 bacche le pianta, dopo 10 minuti di gioco se ne raccolgono 5. Lo stato è `PieceSave.Since` (campo nuovo facoltativo) |
+| Crescita visibile | `LivePieceView.Growth` · `OverworldRoom.Garden` · `Buildings` | Ogni pezzo fioriera porta la crescita 0–1; il cespuglio cresce e da maturo mostra le bacche rosse. I pezzi si rimandano solo quando cambiano, quindi `Garden` li tocca a tre stadi (piantata, metà, matura) |
+
+Salvataggi: un campo nuovo facoltativo `Since` in `PieceSave`; i salvataggi vecchi si caricano come prima. Protocollo: resta 7 (questo giro esce insieme al precedente, non ancora applicato).
+
+Test: `OverworldWeatherTests` (6), `WeatherTests` (3), `PreservingTests` (4), `GoalTests` (+2: catena completa dei capitoli, capitolo della palude), `weatherLook.test.ts` (5), `soundscape.test.ts` (+1).
+
+
+## Un gioco più vivo: mostri furbi, missioni, atmosfera, camera
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Scelta della tattica | `Engine/Realtime/MonsterTactics` | Utility AI: ogni mostro sceglie tra `Press` (attacca), `Flank` (aggira) e `Retreat` (scappa). Ogni ingresso è portato a 0..1 con curve (sigmoide, rampa), i punteggi si combinano con il prodotto compensato, così uno 0 vale come veto. Decisione 5 volte al secondo, sfasata tra i mostri; +0,05 alla tattica in corso per non saltare avanti e indietro |
+| Ritirata | `LiveFloor.UpdateMonster` · `Decide` · `Rally` | Ferito sotto ~30% vita scappa per 3 s (70% lontano dall'eroe, 30% verso casa) e sveglia i compagni addormentati entro 7 caselle. Poi 12 s di attesa prima di poter scappare di nuovo. I boss non scappano mai |
+| Aggiramento | `LiveFloor.FlankSpot` | Se un compagno sta già attaccando lo stesso eroe, il secondo va a un punto a circa 100° dal compagno (controllo muri e percorso libero), resta impegnato fino a 2 s, poi attacca |
+| Ricerca | `LiveFloor.Search` · `LiveMonster.LastSeenAt` | Perso di vista l'eroe, il mostro va dove l'ha visto l'ultima volta e cerca per 3 s prima di arrendersi |
+| Missioni (dati) | `Infrastructure/Overworld/OverworldQuests` | Catena del mercante: legna, ragni, carne, slime, ferro, fantasmi (una alla volta, in ordine). Altari: una per bioma, sconfiggere 3 del mostro tipico del bioma (preso dal catalogo). Ricompensa in monete ed esperienza |
+| Missioni (stato) | `OverworldSession.QuestOf/AcceptQuest/AdvanceQuest/FinishQuest` · `OverworldSave.Quests` | Per eroe: conteggio e "consegnata". Le uccisioni contano in `OverworldRoom.Hunted` (dentro `Notice`, alla morte del mostro); le missioni "porta" contano lo zaino e alla consegna tolgono gli oggetti |
+| Hub | `RoomHub.AcceptQuest/TurnInQuest` · `OverworldRoom.Quests` | Si accetta solo davanti a chi la offre, si consegna solo davanti a chi l'ha data. Monete ed esperienza con `LiveFloor.Bounty` |
+| Vista | `LiveOverworldHero.Quests` · `LiveQuestView` | Missioni in corso più l'offerta del mercante o dell'altare vicino; stato `Available`, `Active`, `Ready` |
+| Dialoghi | `web/src/game/dialogue/merchant.json` · `altar.json` · `lines.en.json` · `dialogue.ts` | Grafo in JSON: nodi con battuta, scelte con condizione (`if: { quest }`) e comando (`do`: trade, accept, turnIn, summon). Il comando sta sulla scelta, mai su un nodo che si può rivisitare. Le battute sono id di una tabella di testi (pronta per la traduzione). `validateGraph` trova collegamenti rotti, testi mancanti, nodi senza uscita o irraggiungibili |
+| Interfaccia | `DialoguePanel` · `OverworldQuests` (HUD) · `quests.ts` | Nel mondo aperto parlare col mercante apre il dialogo (il negozio da "Show me your wares"); X all'altare apre il dialogo dell'altare (evocare il guardiano è una scelta). Tasti 1–9 per scegliere, Spazio/Invio per continuare, Esc per chiudere. Riquadro delle missioni sotto gli obiettivi |
+| Terreno bagnato | `groundTextures.groundWetness` · `atmosphere.nextWetness` · `Grass` | Con la pioggia il terreno si scurisce e diventa lucido a chiazze (pozzanghere) in ~20 s, si asciuga in ~75 s; l'erba si scurisce un po'. La neve resta com'è |
+| Atmosfera | `scene3d/atmosphereRules.ts` · `Atmosphere.tsx` | Lucciole nelle notti serene di bosco e palude (lampeggiano); polvere nella luce di giorno con cielo sereno; tremolio di calore sul vulcano (nuvole calde che salgono), spento da pioggia e neve. Niente al chiuso; metà particelle sui dispositivi deboli |
+| Camera | `realtime/cameraArm.ts` · `FollowCamera` | Braccio a molla: dal punto della spalla verso la camera si cercano muri (`#`); se ce n'è uno la camera si avvicina subito, poi torna indietro con calma. Alberi e rocce restano trasparenti come prima (`occlusion`). Quando l'eroe corre la camera guarda un po' avanti (0,8 caselle, si sistema in ~0,3 s) |
+
+Salvataggi: campo nuovo facoltativo `Quests` in `OverworldSave`; i salvataggi vecchi si caricano come prima. Protocollo: resta 7 (metodi hub nuovi e campi facoltativi; questo giro esce insieme ai due precedenti).
+
+Test: `MonsterTacticsTests` (7), `LiveTacticsTests` (5), `QuestTests` (5), `dialogue.test.ts` (8), `quests.test.ts` (2), `atmosphereRules.test.ts` (5), `cameraArm.test.ts` (5).
+
+Non fatto: mostri a distanza (arcieri che tengono la distanza). Oggi nessun mostro tira proiettili: servirebbe un tipo di attacco nuovo, da fare a parte.
+
+## Boss: attacchi annunciati, furia, barra della vita; mostri a distanza
+
+Prima di questo giro i boss dei dungeon avevano già un potere ogni 3 secondi (anello di lava, tentacoli, cristalli, evocazioni, raffica di vento) e il Custode tre fasi. I guardiani degli altari (Troll, Spider Queen, Frost Yeti, Black Knight, Dune Scorpion) e il Rat King non avevano niente di speciale.
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Mosse dei boss (dati) | `EnemyKind.Moves` · `BossMove` · `BestiaryCatalog` | Tre mosse: `Slam` (colpo ad area), `Charge` (carica in linea), `Volley` (ventaglio di 5 proiettili). Ogni boss ne ha una o due, il Custode tutte e tre. Si alternano in ordine; lo Slam si usa solo da vicino (3,5 caselle) |
+| Avviso | `LiveFloor.PlayBossMove` · evento `BossMoveTelegraphed` | Il boss si ferma e annuncia dove colpirà: cerchio rosso, corsia della carica o linee del ventaglio. Il colpo arriva dopo 1,1 s (0,8 s in furia). La carica si ferma prima di muri, acqua e lava |
+| Colpo | `LiveFloor.Land` · `Wound` · evento `BossMoveLanded` | Slam: 150% del danno normale a chi è nel cerchio quando arriva. Carica: 130% a chi è sulla corsia, e il boss finisce in fondo. Ventaglio: 5 proiettili schivabili. Chi esce dalla zona in tempo non prende niente. Cooldown 6 s (4 s in furia) |
+| Furia | `BossMoveRules.Enrages` · `LiveMonster.IsEnraged` · evento `BossEnraged` | Una volta sola, a metà vita: un gradino di velocità in più, mosse più frequenti e avvisi più corti, e sveglia i mostri entro 10 caselle. Si azzera se il boss torna a casa |
+| Mostri a distanza | `EnemyKind.ShotRange` · `LiveFloor.KeepRange/Shoot/MoveBolt` | Salamander, Fire Imp, Shardling e Gargoyle tirano da 6 caselle. Se l'eroe si avvicina sotto 3 caselle si allontanano; tirano solo se lo vedono (niente attraverso i muri). Il proiettile (`ProjectileKind.Bolt`) va a 9 caselle al secondo, si ferma sui muri e si può schivare |
+| Client: avvisi | `realtime/telegraphs.ts` · `TelegraphMarks.tsx` · `TopDown` | Segni rossi a terra che si riempiono fino al colpo, in 3D e in 2D. Se sei dentro la zona compare "Get out of the red circle!" o "get out of the line!" |
+| Client: colpo | `LiveGame` | Lo Slam fa un'onda a terra e scuote la camera se sei vicino; suono diverso per ogni mossa |
+| Barra del boss | `BossBar.tsx` · `bossInFocus` | In alto al centro: nome, vita, tacca a metà (dove scatta la furia), scritta "Enraged" e barra che pulsa in furia. Si vede per il boss vivo più vicino entro 16 caselle che hai già incontrato |
+
+Salvataggi: nessun cambiamento. Protocollo: resta 7 (campi facoltativi nuovi: `Enraged` sul mostro, `ToX`/`ToY`/`Seconds` sugli eventi; tipo di proiettile `Bolt`).
+
+Test: `BossMoveTests` (9), `telegraphs.test.ts` (5).
+
+## Prestazioni del mondo aperto
+
+Misurato in Chrome senza scheda video (grafica emulata in software), quindi contano i rapporti prima/dopo, non i valori assoluti. Strumenti: profilo CPU via DevTools, conteggio della scena three.js, `renderer.info`, tempi di ogni frame durante una camminata che attraversa i confini di zona.
+
+| Problema trovato | Causa | Correzione |
+|---|---|---|
+| 7.630 matrici ricalcolate a ogni frame | three.js aggiorna la matrice di ogni oggetto con `matrixAutoUpdate`, anche alberi e rocce che non si muovono; 9 zone da ~800 oggetti | `StaticGroup` (radice della zona) e `freeze` (`staticMatrix.ts`) congelano zona, mesh a istanze ed erba; quando la zona si sposta si ricalcola una volta. Le cose animate dentro la zona restano libere. Ora ~280 oggetti aggiornati |
+| `getWorldPosition` in migliaia di `useFrame` | ogni blocco di istanze calcolava la sua posizione nel mondo a ogni frame | un solo `PaintedCulling` per tutti i blocchi; la posizione si legge dalla matrice già pronta; `Math.sqrt` al posto di `Math.hypot` |
+| Geometrie mai liberate (438 nella scheda video, 217 usate) | i modelli costruiti a mano (mostri, oggetti a terra, scale, totem, teste) passano come `primitive`, che React Three Fiber non libera mai; ogni comparsa ne creava di nuove | `modelCache.ts`: ogni modello si costruisce una volta e si clona (il clone condivide geometrie e materiali); le teste e i materiali per-attore si liberano allo smontaggio |
+| Geometrie degli effetti create a ogni comparsa | scintille, esplosioni, anelli e cristalli creavano la geometria a ogni comparsa; la liberazione di React Three Fiber gira "quando il browser è libero" e in gioco succede di rado | `sharedGeometry.ts`: una geometria per forma, condivisa (`<primitive attach="geometry">`) |
+| Lavoro ripetuto a ogni zona nuova | `useKit` riconvertiva il kit di alberi e rocce per ogni zona | `kitOf`: conversione una volta per modello caricato |
+| Salvataggio della mappa esplorata a ogni casella | codifica di 3.600 caselle e scrittura in `localStorage` a ogni passo | `vision.ts`: un salvataggio ogni 1,5 s (e all'uscita dalla pagina) |
+
+Risultati: geometrie stabili (141 dopo 35 s, pari a quelle in scena; prima crescevano senza fermarsi), frame lenti all'ingresso di una zona nuova da 3 (fino a 383 ms) a 1–2 (massimo 250 ms), tempo di JavaScript per le matrici circa un terzo in meno.
+
+Provato e scartato: blocchi di istanze più grandi (120 o 90 unità invece di 64). Meno mesh, ma più triangoli disegnati fuori dall'inquadratura: frame più lenti. Restano 64.
+
+Non toccato senza misure sul tuo PC: chiamate di disegno (~400) e triangoli (~600 mila), cioè il lavoro della scheda video. Con F3 si vedono FPS, chiamate e triangoli; da quei numeri si decide se ridurre contorni, ombre o dettaglio da lontano.
+
+Test: `staticMatrix.test.ts`, `modelCache.test.ts`, `sharedGeometry.test.ts`, `kit.test.ts`, salvataggio a gruppi in `vision.test.ts`.
+
+### Secondo giro: lo scatto al passaggio di zona
+
+Misura dei soli frame lenti attorno al passaggio, separando il lavoro della grafica da quello di JavaScript e registrando gli shader che nascono.
+
+| Problema trovato | Correzione |
+|---|---|
+| Al passaggio nascevano 5 shader nuovi, compilati nel frame in cui comparivano (su Windows la compilazione è sincrona e lenta) | `StaticGroup` tiene nascosta la zona nuova, la costruisce, poi chiama `compileAsync` (compilazione parallela con `KHR_parallel_shader_compile`) e la mostra solo quando è pronta. Si compila con il render target del look dipinto (`paintedTarget.ts`), altrimenti si otterrebbero le varianti per lo schermo, che non servono. Ora nasce al massimo 1 shader durante la camminata |
+| Luci che compaiono e spariscono (luce di ogni proiettile magico, lanterna) | in three.js il numero di luci fa parte dello shader: ogni cambio ricompila tutti i materiali. La lanterna resta montata con intensità 0; la luce dei proiettili è sostituita da un alone additivo |
+| Terreno costruito in 30 ms per zona | `groundMesh.ts`: stessa matematica su array tipizzati e una griglia al posto di chiavi stringa. Risultato identico al bit (test con il codice originale come riferimento), 4 ms invece di 30. Tolto il calcolo dei colori di riva, che non veniva mai usato |
+| Tutta la zona montata in un solo task React | `zoneReady.ts`: la zona si costruisce a tappe, una per frame (terreno e acqua → alberi e rocce → erba → cespugli e decorazioni → fiori → siti e oggetti speciali). Il picco di JavaScript per intervallo scende di circa il 35% e il lavoro è diviso in pezzi piccoli |
+
+Quello che resta negli scatti misurati qui è il caricamento della zona nella scheda video emulata in software. Su una scheda vera vale pochi millisecondi.
+
+Test: `groundMesh.test.ts` (uguaglianza con l'originale e velocità), `zoneReady.test.ts`.
+
+## Modelli degli oggetti
+
+Le icone dell'inventario e gli oggetti a terra si disegnano in 3D dallo stesso modello. Prima `buildItem(categoria, colore)` dava un modello per categoria, colorato con la rarità: le pozioni di cura e di mana della stessa rarità erano identiche, le corazze erano una sfera grigia, i 17 anelli erano uguali, offerte, reliquie e trofei erano rombi.
+
+| Categoria | Ora (`scene3d/itemModels.ts`) |
+|---|---|
+| Pozioni | colore dall'effetto (cura rossa, mana blu, forza arancione, protezione verde), forma dal tipo (tonda; ampolla con fascia d'oro per le "Greater"; quadrata; alta), simbolo bianco (cuore, stella, freccia, scudo), vetro trasparente |
+| Corazze | gilet di cuoio con lacci, cotta di maglia ad anelli, piastre con spallacci e finiture d'oro; le leggendarie con gemma viola, spine, oro bianco e cuore rosso |
+| Elmi | cappello di cuoio, elmo con nasale, elmo chiuso con visiera e cresta, corona a punte, maschera bianca, visiera luminosa |
+| Stivali, mantelli, collane, lanterne | modello e colori per oggetto (fiamme, ali, bagliore, cappuccio, orli colorati, ciondoli diversi) |
+| Anelli | metallo dalla rarità (rame, argento, oro), gemma dall'effetto (fuoco, ghiaccio, fulmine, vento, vampiro, fortuna…), spine per Thorn Ring, serpente per Ouroboros |
+| Mod di classe | medaglione con il colore e il simbolo della classe (scudo, ascia, freccia, pugnale, stella); raggiera per le leggendarie |
+| Pergamene, rune | sigillo e gemma del colore dell'elemento dell'incantesimo, non della rarità |
+| Offerte, reliquie, trofei | modelli propri: occhio di ciclope, scaglia, scheggia, ghiandola, filo; sigillo nero, cristallo, perla, occhio di grifone, cuore di spore; trofei su piedistallo |
+
+Armi e scudi usano i modelli del kit. Prima la variante dipendeva solo dalla rarità: tutti gli oggetti della stessa rarità erano uguali. Ora (`models.ts`) ogni rarità ha una piccola lista di modelli e ogni oggetto sceglie sempre lo stesso in base al suo id. Si usano anche i modelli del kit prima ignorati (`shield-square`, `skeleton-*`, `wand` per bacchette e verghe). Gli scudi hanno un'assegnazione esplicita, perché in gruppi così piccoli l'hash non garantiva modelli diversi.
+
+Test: `itemModels.test.ts` (ogni oggetto della categoria ha un aspetto diverso; pozioni, pergamene, rune e mod hanno i colori giusti), `models.test.ts` (scudi della stessa rarità diversi, bacchette).
+
+E2E: il test del confine di zona ora tiene premuto S ripetendo il tasto ogni secondo, come la tastiera. Prima premeva una volta sola e, su una macchina carica, la pressione poteva arrivare prima che il gioco agganciasse il gestore dei tasti.
+
+## Registratore di scatti (F3)
+
+Per misurare gli scatti sul PC di chi gioca, non solo qui con la grafica emulata. Con F3 attivo, il riquadro mostra quanti scatti ci sono stati e il peggiore. **Copy report** copia un rapporto di testo da incollare in un messaggio; **Reset** riparte da zero.
+
+| Parte | Dove | Cosa fa |
+|---|---|---|
+| Riconoscere uno scatto | `hitchLog.isHitch` · `FrameTimes` | Un frame è uno scatto se dura almeno 50 ms **e** almeno 2,2 volte il frame normale. Il frame normale è la mediana degli ultimi 90 frame: un picco isolato non la sposta, un rallentamento che dura sì |
+| Cosa si annota | `FrameStatsProbe` | Per ogni scatto: durata, frame normale, shader nuovi, geometrie e texture caricate nel frame, chiamate di disegno, triangoli, task JavaScript lunghi (`PerformanceObserver` `longtask`) |
+| Momenti del gioco | `noteMoment` in `LiveGame.enterFloor` e `StaticGroup` | Cambio di zona, zona comparsa, zona mostrata per tempo scaduto; agganciati allo scatto se sono avvenuti nei 1,5 s precedenti |
+| Rapporto | `hitchReport` · `machine.ts` | Scheda video (`WEBGL_debug_renderer_info`), browser, schermo e densità, frame medi al secondo, una riga per scatto (ultimi 40) |
+
+Come leggerlo: `+shaders` maggiore di 0 indica una compilazione al volo; `+geometries`/`+textures` indica un caricamento nella scheda video; `long-task` alto con il resto a zero indica JavaScript (React, calcoli); tutto a zero e `ms` alto indica la scheda video o il sistema (driver, altri programmi, garbage collector).
+
+Test: `hitchLog.test.ts`.

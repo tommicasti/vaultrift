@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { layoutKey, remember, revealedTiles, visibleTiles } from './vision'
+import { flushExplored, layoutKey, remember, revealedTiles, visibleTiles } from './vision'
 
 const room = [
   '##########',
@@ -67,6 +67,32 @@ describe('explored memory', () => {
     for (let other = 0; other < 5; other++) remember(`other-${other}`, room, () => false)
 
     expect(remember(key, room, () => false).has('2,1')).toBe(true)
+  })
+
+  it('writes the explored map once per burst of steps instead of on every tile', () => {
+    vi.useFakeTimers()
+    const writes: string[] = []
+    const storage = new Map<string, string>()
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        writes.push(key)
+        storage.set(key, value)
+      },
+      removeItem: (key: string) => void storage.delete(key),
+      key: () => null,
+      length: 0,
+    })
+
+    const key = layoutKey('walk', 2, room)
+    for (let x = 1; x <= 8; x++) remember(key, room, (tileX, tileY) => tileX === x && tileY === 1)
+    expect(writes).toEqual([])
+
+    vi.advanceTimersByTime(2000)
+    expect(writes.filter(written => written.endsWith(key))).toHaveLength(1)
+
+    flushExplored()
+    vi.useRealTimers()
   })
 })
 

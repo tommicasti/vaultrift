@@ -181,6 +181,8 @@ const uniqueSprites: Record<string, number> = {
   'res-raw-meat': 148,
   'food-roast': 149,
   'food-berries': 148,
+  'res-rotten-food': 148,
+  'food-dried-meat': 148,
   'tool-pickaxe': 150,
   'sword-riftrender': 107,
   'sword-oathbound': 108,

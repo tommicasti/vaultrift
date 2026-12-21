@@ -488,7 +488,7 @@ Verifica automatica con un proxy che taglia solo la connessione del gioco: ospit
 
 ## Pacchetto 5a — prove con gli amici
 
-**Corsa (Shift sinistro, o il pulsante » sul telefono).** Velocità ×1,6. Mentre corri non attacchi e i mostri ti sentono da 2 caselle più lontano. Il flag viaggia nell'input (`Input(…, sprint)`), e il benvenuto porta `SprintFactor` perché la predizione usi la stessa velocità.
+**Corsa (Shift sinistro, o il pulsante » sul telefono).** Velocità ×1,6 e i mostri ti sentono da 2 caselle più lontano. Puoi attaccare mentre corri: finché tieni premuto l'attacco l'eroe colpisce e rallenta al passo normale, poi torna a correre (come in Valheim; prima mentre correvi l'attacco veniva scartato). Il flag viaggia nell'input (`Input(…, sprint)`), e il benvenuto porta `SprintFactor` perché la predizione usi la stessa velocità.
 
 **Mercante e pietra del viaggio si colpiscono.** Avvicinarsi mostra solo "Strike the merchant to trade" o "Strike the waystone to travel"; il negozio e il viaggio si aprono attaccandoli da vicino. Se la pietra non ha ancora destinazioni, lo dice.
 
@@ -520,7 +520,7 @@ La predizione conosce anche ciò che blocca l'eroe oltre ai muri: mercante, piet
 - **Deposito dell'account**: 24 posti, dalla schermata iniziale (pulsante Deposit). Si mette un oggetto dello zaino di un eroe e lo prende un altro eroe dell'account. L'equipaggiamento indossato resta sull'eroe. Non si usa mentre l'eroe è in un mondo. Le armi legate all'account si possono depositare, ed è anche l'unico modo per proteggerle dalla morte in Hardcore.
 - Salvataggio: una voce `VaultKind.Deposit` per account (`DepositSave`), nello stesso repository di eroi e mondi.
 
-**Versione del protocollo.** Il benvenuto porta `Protocol` (`RoomHub.Protocol`, ora 6) e il client lo confronta con il suo (`liveProtocol`). Se server e pagina sono di versioni diverse, il client non entra e lo dice ("restart the server, then reload this page"). Senza questo controllo, quando il comando `Input` cambia forma (con la corsa ha preso un parametro in più) il server scarta in silenzio tutti i movimenti: l'eroe fa un passo e torna indietro, come se fosse incollato. Serve anche dopo un deploy, per le schede rimaste aperte con la versione vecchia. Un test controlla che i due numeri coincidano.
+**Versione del protocollo.** Il benvenuto porta `Protocol` (`RoomHub.Protocol`, ora 7) e il client lo confronta con il suo (`liveProtocol`). Se server e pagina sono di versioni diverse, il client non entra e lo dice ("restart the server, then reload this page"). Senza questo controllo, quando il comando `Input` cambia forma (con la corsa ha preso un parametro in più) il server scarta in silenzio tutti i movimenti: l'eroe fa un passo e torna indietro, come se fosse incollato. Serve anche dopo un deploy, per le schede rimaste aperte con la versione vecchia. Un test controlla che i due numeri coincidano.
 
 **Inquadratura.** La telecamera in terza persona torna all'angolo del gioco a turni: `(0, 9,5, 12,5)` dietro e sopra l'eroe, circa 37° sull'orizzonte, invece di `(0, 12, 9)` (circa 53°), che dava una vista quasi dall'alto. Sui telefoni in verticale resta il passaggio graduale verso la vista dall'alto, perché lo schermo stretto mostra poco davanti all'eroe.
 
@@ -562,7 +562,7 @@ Così l'eroe si prepara prima di entrare in un mondo. Endpoint nuovi: `POST api/
 
 ## Pacchetto 5d — casse, registro, terreni e rifiniture
 
-**Casse ad attacco.** Le casse non si aprono più passandoci sopra: sono solide come mercante, pietra e totem, e si aprono colpendole quando non c'è un mostro da mirare (`OpenChest` dentro `Attack`, stessa portata `FixtureReach`). Anche il mimic si sveglia solo quando lo colpisci. Il client le conta tra gli ostacoli della predizione e la prima volta che ti avvicini scrive "Strike the chest to open it.". `ChestReach` non esiste più.
+**Casse ad attacco.** Le casse non si aprono più passandoci sopra: sono solide come mercante, pietra e totem, e si aprono colpendole quando non c'è un mostro a portata di mano, cioè entro `FixtureReach` (1,3 caselle) qualunque sia l'arma (`FoeAtHand`; prima contava la portata dell'arma, e con arco o bastone bastava un mostro in vista per tirare invece di aprire) (`OpenChest` dentro `Attack`). Anche il mimic si sveglia solo quando lo colpisci. Il client le conta tra gli ostacoli della predizione e la prima volta che ti avvicini scrive "Strike the chest to open it.". `ChestReach` non esiste più.
 
 **Registro degli eventi.** In basso a sinistra torna il registro del gioco a turni: il più recente in alto in grassetto, al massimo 7 righe, ognuna resta 30 secondi. Oltre ai messaggi di prima scrive i colpi dati e ricevuti, i critici, i mancati, le uccisioni e l'efficacia degli elementi ("weak to fire", "resists ice", "you resist ice"). Per questo `HeroHit` ora porta elemento ed efficacia come `MonsterHit`. Due messaggi uguali di fila diventano una riga sola.
 

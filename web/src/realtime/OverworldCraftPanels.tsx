@@ -122,11 +122,12 @@ export function BenchPanel({ bench, onCraft, onUpgrade, onClose }: BenchProps) {
 
 interface FireProps {
   recipes: LiveRecipe[]
+  fireOut?: string | null
   onCraft: (recipeId: string) => void
   onClose: () => void
 }
 
-export function FirePanel({ recipes, onCraft, onClose }: FireProps) {
+export function FirePanel({ recipes, fireOut, onCraft, onClose }: FireProps) {
   return (
     <div className="shop craft-panel" role="dialog" aria-label="Fire">
       <div className="home-create-head">
@@ -134,6 +135,24 @@ export function FirePanel({ recipes, onCraft, onClose }: FireProps) {
         <button onClick={onClose}>Close</button>
       </div>
       <p className="label">Cook here. Its warmth keeps the snow's cold away.</p>
+      {fireOut && <p className="craft-warning">{fireOut}</p>}
+      <ul className="craft-list">
+        {recipes.map(recipe => (
+          <RecipeRow key={recipe.id} recipe={recipe} onCraft={onCraft} />
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+export function RackPanel({ recipes, onCraft, onClose }: FireProps) {
+  return (
+    <div className="shop craft-panel" role="dialog" aria-label="Drying rack">
+      <div className="home-create-head">
+        <h2>Drying rack</h2>
+        <button onClick={onClose}>Close</button>
+      </div>
+      <p className="label">Dried meat is as filling as raw meat and never goes bad.</p>
       <ul className="craft-list">
         {recipes.map(recipe => (
           <RecipeRow key={recipe.id} recipe={recipe} onCraft={onCraft} />
@@ -223,9 +242,11 @@ const pieceNotes: Record<string, [string, string]> = {
   Roof: ['⛺', 'Covers your hut. It fades when you step inside.'],
   Bed: ['🛏', 'Rest here (X) and you wake up here after dying.'],
   Chest: ['▣', 'Shared storage for everyone in this world.'],
-  Fire: ['🔥', 'Cook meat and stay warm in the snow.'],
+  Fire: ['🔥', 'Cook meat and stay warm in the snow. Rain and snow put it out unless a roof covers it.'],
   Bench: ['⚒', 'Make tools and gear. Needed to build nearby.'],
   Locker: ['🔒', 'Personal chest: only you can open it.'],
+  Rack: ['🥩', 'Drying rack: two raw meat make dried meat that never goes bad.'],
+  Planter: ['🌱', 'Planter: plant 2 berries, pick 5 ten minutes later.'],
 }
 
 export function BuildPalette({ options, selected, rotation, valid, onSelect, onRotate, onPlace, onDismantle, onClose }: PaletteProps) {

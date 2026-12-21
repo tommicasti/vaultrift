@@ -1,10 +1,11 @@
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
-import { type BufferGeometry, Fog, InstancedMesh, type Material, type Matrix4, type MeshBasicMaterial, MeshToonMaterial, Object3D, Vector3 } from 'three'
+import { type BufferGeometry, Fog, InstancedMesh, type Material, type Matrix4, type MeshBasicMaterial, MeshToonMaterial, Object3D } from 'three'
 import type { KitPiece } from './kit'
 import { outlineMaterial, paintedMaterial, toonRamp } from './paintedMaterials'
 import { seeThrough } from './occlusion'
 import type { Spot } from './decorParts'
+import { chunkDistance, chunkSpots, freeze, type SpotChunk } from './staticMatrix'
 
 const anchor = new Object3D()
 
@@ -27,33 +28,37 @@ export function PaintedKitInstances({ piece, tint, spots, outline = 0.045 }: Pai
   )
 }
 
-const chunkUnits = 64
 const outlineReach = 110
 const shadowReach = 120
-const centre = new Vector3()
 
-interface Chunk {
-  key: string
-  spots: Spot[]
-  x: number
-  z: number
-  radius: number
+type Chunk = SpotChunk<Spot>
+
+interface Culled {
+  body: InstancedMesh
+  ink: InstancedMesh | null
+  chunk: Chunk
+}
+
+const culled = new Set<Culled>()
+
+export function PaintedCulling() {
+  useFrame(({ camera, scene }) => {
+    const far = scene.fog instanceof Fog ? scene.fog.far : Infinity
+    const cameraX = camera.position.x
+    const cameraZ = camera.position.z
+    for (const { body, ink, chunk } of culled) {
+      const world = body.matrixWorld.elements
+      const distance = chunkDistance(chunk, world[12], world[14], cameraX, cameraZ)
+      body.visible = distance < far
+      body.castShadow = distance < shadowReach
+      if (ink) ink.visible = body.visible && distance < outlineReach
+    }
+  })
+  return null
 }
 
 function useChunks(spots: Spot[]): Chunk[] {
-  return useMemo(() => {
-    const groups = new Map<string, Spot[]>()
-    for (const spot of spots) {
-      const key = `${Math.floor(spot.x / chunkUnits)},${Math.floor(spot.z / chunkUnits)}`
-      const group = groups.get(key)
-      if (group) group.push(spot)
-      else groups.set(key, [spot])
-    }
-    return [...groups].map(([key, group]) => {
-      const [cx, cz] = key.split(',').map(Number)
-      return { key, spots: group, x: (cx + 0.5) * chunkUnits, z: (cz + 0.5) * chunkUnits, radius: chunkUnits * 0.75 }
-    })
-  }, [spots])
+  return useMemo(() => chunkSpots(spots), [spots])
 }
 
 interface ChunkInstancesProps {
@@ -101,19 +106,19 @@ function ChunkInstances({ geometry, material, line, chunk, offset }: ChunkInstan
       })
       mesh.instanceMatrix.needsUpdate = true
       mesh.computeBoundingSphere()
+      freeze(mesh)
     }
   }, [spots, offset])
 
-  useFrame(({ camera, scene }) => {
+  useLayoutEffect(() => {
     const mesh = body.current
     if (!mesh) return
-    mesh.getWorldPosition(centre)
-    const distance = Math.hypot(camera.position.x - centre.x - chunk.x, camera.position.z - centre.z - chunk.z) - chunk.radius
-    const far = scene.fog instanceof Fog ? scene.fog.far : Infinity
-    mesh.visible = distance < far
-    mesh.castShadow = distance < shadowReach
-    if (ink.current) ink.current.visible = mesh.visible && distance < outlineReach
-  })
+    const entry: Culled = { body: mesh, ink: ink.current, chunk }
+    culled.add(entry)
+    return () => {
+      culled.delete(entry)
+    }
+  }, [chunk])
 
   return (
     <>

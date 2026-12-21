@@ -1,0 +1,30 @@
+{
+  "id": "merchant",
+  "speaker": "DLG_MERCHANT_NAME",
+  "start": "hello",
+  "nodes": {
+    "hello": {
+      "line": "DLG_MERCHANT_HELLO",
+      "choices": [
+        { "text": "DLG_OPT_TRADE", "do": "trade", "to": "end" },
+        { "text": "DLG_OPT_WORK", "if": { "quest": "Available" }, "to": "offer" },
+        { "text": "DLG_OPT_REPORT", "if": { "quest": "Ready" }, "do": "turnIn", "to": "thanks" },
+        { "text": "DLG_OPT_PROGRESS", "if": { "quest": "Active" }, "to": "progress" },
+        { "text": "DLG_OPT_NEWS", "if": { "quest": "None" }, "to": "news" },
+        { "text": "DLG_OPT_BYE", "to": "end" }
+      ]
+    },
+    "offer": {
+      "line": "DLG_MERCHANT_OFFER",
+      "choices": [
+        { "text": "DLG_OPT_ACCEPT", "do": "accept", "to": "accepted" },
+        { "text": "DLG_OPT_LATER", "to": "hello" }
+      ]
+    },
+    "accepted": { "line": "DLG_MERCHANT_ACCEPTED", "next": "end" },
+    "progress": { "line": "DLG_MERCHANT_PROGRESS", "next": "hello" },
+    "thanks": { "line": "DLG_MERCHANT_THANKS", "next": "end" },
+    "news": { "line": "DLG_MERCHANT_NEWS", "next": "hello" },
+    "end": { "end": true }
+  }
+}

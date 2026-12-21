@@ -16,7 +16,9 @@ public enum ZoneSiteKind
     Bench,
     Chest,
     Locker,
-    Shrine
+    Shrine,
+    Rack,
+    Planter
 }
 
 public sealed record ZoneSite(ZoneSiteKind Kind, Position At, OverworldBiome Biome);

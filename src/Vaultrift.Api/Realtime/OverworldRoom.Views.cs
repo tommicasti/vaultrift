@@ -22,7 +22,9 @@ public sealed partial class OverworldRoom
         var spirit = belt is GearDefinition gear && gear.Effects.Any(effect => effect.Kind == EffectKind.SpiritSight);
         var night = _world.IsNight && member.Area.IsSurface;
         var bed = _world.HasBed(heroId) ? _world.SpawnOf(heroId) : null;
-        var vision = member.Area.IsSurface ? OverworldClock.Vision(night, light) : Math.Max(OverworldClock.NightVision + 3, light);
+        var weather = WeatherAt(member);
+        var vision = member.Area.IsSurface ? OverworldWeather.Vision(OverworldClock.Vision(night, light), weather) : Math.Max(OverworldClock.NightVision + 3, light);
+        var (chapter, goals) = Goals(member, bed is not null);
 
         var overworld = new LiveOverworldHero(
             _world.PlaySeconds,
@@ -51,7 +53,14 @@ public sealed partial class OverworldRoom
             member.Hero.Boons.HasFlag(HeroBoon.Chilled),
             LockerView(member),
             member.IsNear(ZoneSiteKind.Shrine) ? new LiveShrineView((int)_world.PrayerReadyIn(heroId, member.Area.Key.Zone)) : null,
-            Goals(member, bed is not null));
+            goals,
+            chapter,
+            PantryOf(heroId),
+            member.Area.IsSurface ? weather.ToString() : null,
+            member.IsNear(ZoneSiteKind.Campfire) ? Doused(member) : null,
+            RackView(member),
+            PlanterView(member),
+            QuestViews(member) is { Count: > 0 } quests ? quests : null);
 
         var level = member.Area.IsSurface ? member.Area.Zone.Level : member.Area.Zone.Level + member.Area.Key.Floor - 1;
         return LiveMapper.HeroState(member.Session, member.Area.Floor, member.Hero, level, MaxLevel, Difficulty.Hard, 0, false, ExitView(member), overworld);
@@ -135,7 +144,7 @@ public sealed partial class OverworldRoom
         member.HeroSentAt = _time;
         member.SentPartyVersion = _partyVersion;
         return LiveMapper.Welcome(_world.Id, HeroState(member), member.Session, member.Area.Floor, member.Hero, Code, member.ConnectionId == HostConnectionId, IsShared, Party(),
-            member.ResumeToken, View(member.Area));
+            member.ResumeToken, View(member.Area)) with { Items = ItemsAround(member.Area) };
     }
 
     private LiveOverworldView View(Area area)
@@ -223,7 +232,7 @@ public sealed partial class OverworldRoom
                     ResourceRows(zone, tiles, fromX, fromY),
                     state.Pieces
                         .Where(piece => piece.X >= fromX && piece.X < fromX + width && piece.Y >= fromY && piece.Y < fromY + height)
-                        .Select(piece => new LivePieceView(piece.Kind, piece.X - fromX, piece.Y - fromY, piece.Rotation))
+                        .Select(piece => new LivePieceView(piece.Kind, piece.X - fromX, piece.Y - fromY, piece.Rotation, GrowthOf(piece)))
                         .ToList(),
                     FeatureViews(zone, fromX, fromY, width, height),
                     zone.Sites
@@ -266,27 +275,12 @@ public sealed partial class OverworldRoom
             .OrderBy(member => member.HeroId)
             .ToList();
 
-    private List<LiveGoalView> Goals(Member member, bool hasBed)
-    {
-        var player = member.Session.Player;
-        var pieces = _world.Zones.SelectMany(zone => zone.Pieces.Select(piece => (Zone: zone, piece.Kind))).ToList();
-        bool Built(PieceKind kind) => pieces.Any(piece => piece.Kind == kind.ToString());
-        var sheltered = _world.Zones.Any(zone =>
-            zone.Pieces.Count(piece => piece.Kind == nameof(PieceKind.Wall)) >= 3
-            && zone.Pieces.Any(piece => piece.Kind == nameof(PieceKind.Roof))
-            && zone.Pieces.Any(piece => piece.Kind == nameof(PieceKind.Door)));
-        var started = pieces.Count > 0;
-
-        return
-        [
-            new("wood", "Gather wood", "Hit trees: 10 wood make a workbench.", started || Count(player, OverworldCraft.Wood) >= 10),
-            new("bench", "Build a workbench", "Press C, pick Workbench and place it near you.", Built(PieceKind.Bench)),
-            new("pickaxe", "Craft a pickaxe", "At the workbench: wood and flint from rocks. Rocks then give ore.", Count(player, OverworldCraft.Pickaxe) > 0),
-            new("shelter", "Raise a shelter", "Three walls, a door and a roof keep the night out.", sheltered),
-            new("bed", "Sleep in your own bed", "Build a bed inside, stand by it and press B to sleep: you come back there when you fall.", hasBed),
-            new("fire", "Cook a meal", "Hunt an animal, light a fire and roast the meat.", Built(PieceKind.Fire) && (_world.IsFed(member.Session.Id) || Count(player, OverworldCraft.Roast) > 0)),
-        ];
-    }
+    private List<LivePantryView>? PantryOf(Guid heroId) =>
+        OverworldCraft.ShelfLife.Keys
+            .Select(item => (item, at: _world.SpoilsAt(heroId, item)))
+            .Where(food => food.at is not null)
+            .Select(food => new LivePantryView(food.item, (int)Math.Max(0, food.at!.Value - _world.PlaySeconds)))
+            .ToList() is { Count: > 0 } pantry ? pantry : null;
 
     private int HungerOf(Guid heroId) =>
         (int)Math.Clamp(100 - 100 * Math.Max(0, _world.SinceMeal(heroId) - OverworldCraft.FedSeconds) / (OverworldCraft.StarvingAfter - OverworldCraft.FedSeconds), 0, 100);

@@ -1,6 +1,8 @@
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { BufferAttribute, BufferGeometry, Color, DoubleSide, type InstancedMesh, Object3D, type ShaderMaterial, UniformsLib, UniformsUtils, Vector3 } from 'three'
+import { groundWetness } from './groundTextures'
+import { freeze } from './staticMatrix'
 
 export interface GrassLook {
   base: string
@@ -115,6 +117,7 @@ export function GrassField({ look, spots, night, reach = Infinity }: GrassFieldP
     placed.count = spots.length
     placed.instanceMatrix.needsUpdate = true
     placed.computeBoundingSphere()
+    freeze(placed)
   }, [spots])
 
   useFrame(({ clock, camera }) => {
@@ -132,6 +135,7 @@ export function GrassField({ look, spots, night, reach = Infinity }: GrassFieldP
     material.uniforms.base.value.set(look.base)
     material.uniforms.tip.value.set(look.tip)
     material.uniforms.tint.value.set(night ? '#4a5490' : '#ffffff')
+    material.uniforms.tint.value.multiplyScalar(1 - 0.3 * groundWetness.value)
   })
 
   if (spots.length === 0) return null

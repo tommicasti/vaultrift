@@ -4,7 +4,8 @@ import { biomeNames } from '../game/biomes'
 import type { InventoryEntryState } from '../api/types'
 import { outdoorBiomeAt } from '../scene3d/outdoorBiomes'
 import { type Atlas, biomeColors, tileColor } from './atlas'
-import type { HeroPower, LiveAltar, LiveGoal, LiveEntrance, LiveHero, LiveOverworld, LiveOverworldHero, LivePower, LivePowerState, OverworldSiteKind } from './types'
+import type { HeroPower, LiveAltar, LiveGoal, LiveQuest, LiveEntrance, LiveHero, LiveOverworld, LiveOverworldHero, LivePower, LivePowerState, OverworldSiteKind } from './types'
+import { weatherLook } from '../scene3d/weatherLook'
 
 const minimapScale = 2
 
@@ -47,6 +48,7 @@ interface StatusProps {
 export function OverworldStatus({ overworld, hero, me }: StatusProps) {
   const biome = me ? outdoorBiomeAt(overworld.biomes, me.x, me.y) : 'forest'
   const night = hero?.isNight ?? false
+  const sky = weatherLook(hero?.weather)
 
   if (overworld.dungeon)
     return (
@@ -62,6 +64,11 @@ export function OverworldStatus({ overworld, hero, me }: StatusProps) {
       <span className="overworld-time" title={night ? 'Night: monsters are stronger and you see less' : 'Day'}>
         {night ? '☾ Night' : '☀ Day'}
       </span>
+      {sky.icon && (
+        <span className="overworld-weather" title={sky.label}>
+          {sky.icon}
+        </span>
+      )}
       <span>
         {biomeNames[biome] ?? biome} · level {overworld.level}
       </span>
@@ -93,7 +100,7 @@ function HungerMeter({ hunger, fedSeconds }: { hunger: number; fedSeconds: numbe
   )
 }
 
-export function OverworldGoals({ goals }: { goals: LiveGoal[] }) {
+export function OverworldGoals({ goals, chapter }: { goals: LiveGoal[]; chapter?: string | null }) {
   const [open, setOpen] = useState(false)
   const next = goals.find(goal => !goal.done)
   const done = goals.filter(goal => goal.done).length
@@ -103,7 +110,9 @@ export function OverworldGoals({ goals }: { goals: LiveGoal[] }) {
   return (
     <div className="overworld-goals">
       <button type="button" className="overworld-goals-head" onClick={() => setOpen(!open)}>
-        <span>Survival {done}/{goals.length}</span>
+        <span>
+          {chapter ?? 'Survival'} {done}/{goals.length}
+        </span>
         <span>{open ? '▾' : '▸'}</span>
       </button>
       {next && !open && (
@@ -125,6 +134,28 @@ export function OverworldGoals({ goals }: { goals: LiveGoal[] }) {
         </ol>
       )}
     </div>
+  )
+}
+
+export function OverworldQuests({ quests }: { quests: LiveQuest[] }) {
+  const taken = quests.filter(quest => quest.state === 'Active' || quest.state === 'Ready')
+  if (taken.length === 0) return null
+
+  return (
+    <ul className="overworld-quests" aria-label="Tasks">
+      {taken.map(quest => (
+        <li key={quest.id} className={quest.state === 'Ready' ? 'ready' : ''}>
+          <strong>{quest.title}</strong>
+          <small>
+            {quest.state === 'Ready'
+              ? quest.giver === 'Merchant'
+                ? '✔ Return to a merchant'
+                : '✔ Return to the altar'
+              : `${quest.objective}: ${quest.count}/${quest.needed}`}
+          </small>
+        </li>
+      ))}
+    </ul>
   )
 }
 

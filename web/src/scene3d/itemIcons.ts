@@ -3,7 +3,8 @@ import { AmbientLight, Box3, DirectionalLight, Group, type Object3D, Orthographi
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 import type { ItemInfo } from '../api/types'
-import { buildBow, buildItem } from './creatures'
+import { buildBow } from './creatures'
+import { buildItemModel } from './itemModels'
 import { modelUrls, offHandModel, rarityColors, weaponModel } from './models'
 import { buildResource } from './resourceModels'
 
@@ -101,8 +102,8 @@ function modelOf(item: ItemInfo): Object3D | null {
   }
 
   const resource = buildResource(item.id)
-  const model = resource ?? buildItem(item.category, color)
-  model.rotation.set(0.35, -0.6, 0)
+  const model = resource ?? buildItemModel(item, color)
+  model.rotation.set(0.3, -0.35, 0)
   return model
 }
 

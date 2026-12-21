@@ -36,6 +36,8 @@ export const stoneTexture = () => paintedTexture(stoneUrl)
 
 let ground: MeshStandardMaterial | null = null
 
+export const groundWetness = { value: 0 }
+
 export function groundMaterial(): MeshStandardMaterial {
   if (ground) return ground
   const material = new MeshStandardMaterial({ vertexColors: true, roughness: 1 })
@@ -46,13 +48,14 @@ export function groundMaterial(): MeshStandardMaterial {
     shader.uniforms.layerSand = { value: layers[2] }
     shader.uniforms.layerAsh = { value: layers[3] }
     shader.uniforms.layerPave = { value: layers[4] }
+    shader.uniforms.groundWet = groundWetness
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 layers;\nattribute float pave;\nvarying vec4 vLayers;\nvarying float vPave;\nvarying vec2 vGroundUv;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvLayers = layers;\nvPave = pave;\nvGroundUv = (modelMatrix * vec4(position, 1.0)).xz / 9.0;')
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        '#include <common>\nuniform sampler2D layerGrass;\nuniform sampler2D layerSnow;\nuniform sampler2D layerSand;\nuniform sampler2D layerAsh;\nuniform sampler2D layerPave;\nvarying vec4 vLayers;\nvarying float vPave;\nvarying vec2 vGroundUv;',
+        '#include <common>\nuniform float groundWet;\nuniform sampler2D layerGrass;\nuniform sampler2D layerSnow;\nuniform sampler2D layerSand;\nuniform sampler2D layerAsh;\nuniform sampler2D layerPave;\nvarying vec4 vLayers;\nvarying float vPave;\nvarying vec2 vGroundUv;',
       )
       .replace(
         '#include <map_fragment>',
@@ -61,8 +64,12 @@ vec4 painted = texture2D(layerGrass, tiled) * vLayers.x + texture2D(layerSnow, t
 vec4 broad = texture2D(layerGrass, tiled * 0.23) * vLayers.x + texture2D(layerSnow, tiled * 0.23) * vLayers.y + texture2D(layerSand, tiled * 0.23) * vLayers.z + texture2D(layerAsh, tiled * 0.23) * vLayers.w;
 painted += texture2D(layerPave, tiled * 1.4) * vPave;
 broad += texture2D(layerPave, tiled * 1.4) * vPave;
-diffuseColor.rgb *= mix(painted.rgb, broad.rgb, 0.25) / max(dot(vLayers, vec4(1.0)) + vPave, 0.001);`,
+diffuseColor.rgb *= mix(painted.rgb, broad.rgb, 0.25) / max(dot(vLayers, vec4(1.0)) + vPave, 0.001);
+float soaked = groundWet * (1.0 - vLayers.y / max(dot(vLayers, vec4(1.0)) + vPave, 0.001));
+float puddle = smoothstep(0.55, 0.8, sin(vGroundUv.x * 1.7 + sin(vGroundUv.y * 0.9) * 2.0) * 0.5 + 0.5);
+diffuseColor.rgb *= mix(1.0, 0.6 - puddle * 0.12, soaked);`,
       )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, mix(0.55, 0.18, puddle), soaked);')
   }
   material.customProgramCacheKey = () => 'painted-ground'
   ground = material

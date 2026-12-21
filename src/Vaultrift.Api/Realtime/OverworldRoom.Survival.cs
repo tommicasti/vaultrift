@@ -15,6 +15,8 @@ namespace Vaultrift.Api.Realtime;
 
 public sealed partial class OverworldRoom
 {
+    private readonly Dictionary<(AreaKey Area, int X, int Y), int> _planterStages = [];
+
     public LiveOverworldResponse Build(string connectionId, PieceKind kind, int x, int y, int rotation) => Progress(connectionId, member =>
     {
         var area = member.Area;
@@ -106,8 +108,16 @@ public sealed partial class OverworldRoom
         if (OverworldCraft.RecipeOf(recipeId) is not { } recipe)
             return (false, "Unknown recipe.");
 
-        if (recipe.Station == CraftStation.Bench ? !member.IsNear(ZoneSiteKind.Bench) : !member.IsNear(ZoneSiteKind.Campfire))
-            return (false, recipe.Station == CraftStation.Bench ? "Stand next to a workbench." : "Stand next to a fire.");
+        if (!member.IsNear(SiteOf(recipe.Station)))
+            return (false, recipe.Station switch
+            {
+                CraftStation.Bench => "Stand next to a workbench.",
+                CraftStation.Rack => "Stand next to a drying rack.",
+                _ => "Stand next to a fire."
+            });
+
+        if (recipe.Station == CraftStation.Fire && Doused(member) is { } doused)
+            return (false, doused);
 
         if (recipe.RequiredBoss is { } boss && !_world.BossesBeaten.Contains(boss))
             return (false, $"Beat the {BossName(boss)} to learn this.");
@@ -160,6 +170,9 @@ public sealed partial class OverworldRoom
     {
         var player = member.Session.Player;
 
+        if (player.Inventory.Entries.FirstOrDefault(entry => entry.Id == entryId)?.Item.Id == OverworldCraft.Rotten)
+            return (false, "It has gone bad. Throw it away.");
+
         if (player.Inventory.Entries.FirstOrDefault(entry => entry.Id == entryId) is not { Item.Definition: MaterialDefinition { Kind: MaterialKind.Food } } entry)
             return (false, "You cannot eat that.");
 
@@ -167,15 +180,49 @@ public sealed partial class OverworldRoom
 
         if (entry.Item.Id != OverworldCraft.Roast)
         {
-            _world.Snack(member.Session.Id, entry.Item.Id == OverworldCraft.RawMeat ? OverworldCraft.StarvingAfter : OverworldCraft.HungryAfter / 2);
+            var filling = entry.Item.Id is OverworldCraft.RawMeat or OverworldCraft.DriedMeat;
+            _world.Snack(member.Session.Id, filling ? OverworldCraft.StarvingAfter : OverworldCraft.HungryAfter / 2);
             ApplyBoons();
-            return (true, entry.Item.Id == OverworldCraft.RawMeat ? "You chew the raw meat. Not great, but filling." : $"You eat the {entry.Item.Name}. A little less hungry.");
+            return (true, entry.Item.Id switch
+            {
+                OverworldCraft.RawMeat => "You chew the raw meat. Not great, but filling.",
+                OverworldCraft.DriedMeat => "You chew the dried meat. Tough, but filling.",
+                _ => $"You eat the {entry.Item.Name}. A little less hungry."
+            });
         }
 
         _world.Feed(member.Session.Id, OverworldCraft.FedSeconds);
         ApplyBoons();
         return (true, $"You eat the {entry.Item.Name}. Well fed for {OverworldCraft.FedSeconds / 60} minutes.");
     });
+
+    private void Spoil()
+    {
+        foreach (var member in _members.Values)
+        {
+            var player = member.Session.Player;
+            var hero = member.Session.Id;
+
+            foreach (var (item, life) in OverworldCraft.ShelfLife)
+            {
+                var count = Count(player, item);
+
+                if (count == 0)
+                {
+                    _world.Empty(hero, item);
+                    continue;
+                }
+
+                if (_world.Stock(hero, item, life) > _world.PlaySeconds)
+                    continue;
+
+                Consume(player, item, count);
+                player.Receive(new ItemInstance(ItemCatalog.Get(OverworldCraft.Rotten)), count);
+                _world.Empty(hero, item);
+                member.Hero.Touch();
+            }
+        }
+    }
 
     public LiveOverworldResponse StoreChest(string connectionId, int entryId) =>
         Progress(connectionId, member => Store(member, ChestNear(member), entryId));
@@ -256,6 +303,50 @@ public sealed partial class OverworldRoom
             ? member.Area.State.Pieces.FirstOrDefault(piece => match(piece) && IsNear(member, new ZoneSite(kind, new Position(piece.X, piece.Y), member.Area.Zone.Biome)))
             : null;
 
+    private void Skies()
+    {
+        foreach (var member in _members.Values)
+        {
+            var weather = WeatherAt(member);
+
+            if (weather == member.Weather)
+                continue;
+
+            member.Weather = weather;
+            member.Hero.Touch();
+        }
+    }
+
+    private WeatherKind WeatherAt(Member member)
+    {
+        if (!member.Area.IsSurface)
+            return WeatherKind.Clear;
+
+        var tile = Collision.TileOf(member.Hero.Position);
+        var biome = member.Area.Zone.Map.IsInside(tile) ? member.Area.Zone.BiomeAt(tile) : member.Area.Zone.Biome;
+        return OverworldWeather.At(_world.Seed, _world.PlaySeconds, biome);
+    }
+
+    private string? Doused(Member member)
+    {
+        var weather = WeatherAt(member);
+
+        if (!OverworldWeather.PutsOutFires(weather))
+            return null;
+
+        var fires = SitesOf(member.Area).Where(site => site.Kind == ZoneSiteKind.Campfire && IsNear(member, site));
+
+        if (fires.Any(fire => Roofed(member.Area, fire.At)))
+            return null;
+
+        return weather == WeatherKind.Snow
+            ? "The snow has smothered the fire. Build a roof over it to cook."
+            : "The rain has put the fire out. Build a roof over it to cook.";
+    }
+
+    private static bool Roofed(Area area, Position at) =>
+        area.State.Pieces.Any(piece => piece.Kind == nameof(PieceKind.Roof) && Math.Max(Math.Abs(piece.X - at.X), Math.Abs(piece.Y - at.Y)) <= 1);
+
     private static IEnumerable<ZoneSite> SitesOf(Area area)
     {
         if (!area.IsSurface)
@@ -269,6 +360,8 @@ public sealed partial class OverworldRoom
                 PieceKind.Bench => new ZoneSite(ZoneSiteKind.Bench, new Position(piece.X, piece.Y), area.Zone.Biome),
                 PieceKind.Chest => new ZoneSite(ZoneSiteKind.Chest, new Position(piece.X, piece.Y), area.Zone.Biome),
                 PieceKind.Locker => new ZoneSite(ZoneSiteKind.Locker, new Position(piece.X, piece.Y), area.Zone.Biome),
+                PieceKind.Rack => new ZoneSite(ZoneSiteKind.Rack, new Position(piece.X, piece.Y), area.Zone.Biome),
+                PieceKind.Planter => new ZoneSite(ZoneSiteKind.Planter, new Position(piece.X, piece.Y), area.Zone.Biome),
                 _ => null
             })
             .OfType<ZoneSite>();
@@ -378,8 +471,8 @@ public sealed partial class OverworldRoom
         return result;
     }
 
-    private static List<LivePieceView> PieceViews(ZoneState state, int offsetX = 0, int offsetY = 0) =>
-        state.Pieces.Select(piece => new LivePieceView(piece.Kind, piece.X + offsetX, piece.Y + offsetY, piece.Rotation)).ToList();
+    private List<LivePieceView> PieceViews(ZoneState state, int offsetX = 0, int offsetY = 0) =>
+        state.Pieces.Select(piece => new LivePieceView(piece.Kind, piece.X + offsetX, piece.Y + offsetY, piece.Rotation, GrowthOf(piece))).ToList();
 
     private List<LiveCostView> CostViews(Player player, IReadOnlyList<Cost> costs) =>
         costs.Select(cost => new LiveCostView(cost.ItemId, ItemCatalog.Get(cost.ItemId).Name, cost.Quantity, Count(player, cost.ItemId))).ToList();
@@ -421,6 +514,84 @@ public sealed partial class OverworldRoom
             .ToList();
 
         return new LiveBenchView(recipes, upgrades);
+    }
+
+    private static ZoneSiteKind SiteOf(CraftStation station) => station switch
+    {
+        CraftStation.Bench => ZoneSiteKind.Bench,
+        CraftStation.Rack => ZoneSiteKind.Rack,
+        _ => ZoneSiteKind.Campfire
+    };
+
+    private List<LiveRecipeView>? RackView(Member member) =>
+        member.IsNear(ZoneSiteKind.Rack)
+            ? OverworldCraft.Recipes.Where(recipe => recipe.Station == CraftStation.Rack).Select(recipe => RecipeView(member.Session.Player, recipe)).ToList()
+            : null;
+
+    private LivePlanterView? PlanterView(Member member) =>
+        StorageNear(member, ZoneSiteKind.Planter, piece => piece.Kind == nameof(PieceKind.Planter)) is { } planter
+            ? planter.Since is { } since
+                ? new LivePlanterView(RipeIn(since) == 0 ? "Ripe" : "Growing", RipeIn(since), Count(member.Session.Player, OverworldCraft.Berries))
+                : new LivePlanterView("Empty", 0, Count(member.Session.Player, OverworldCraft.Berries))
+            : null;
+
+    private int RipeIn(long since) => (int)Math.Max(0, since + OverworldCraft.GrowSeconds - _world.PlaySeconds);
+
+    private double? GrowthOf(PieceSave piece) =>
+        piece.Kind == nameof(PieceKind.Planter) && piece.Since is { } since
+            ? Math.Round(Math.Clamp((_world.PlaySeconds - since) / (double)OverworldCraft.GrowSeconds, 0, 1), 2)
+            : null;
+
+    public LiveOverworldResponse Tend(string connectionId) => Progress(connectionId, member =>
+    {
+        if (StorageNear(member, ZoneSiteKind.Planter, piece => piece.Kind == nameof(PieceKind.Planter)) is not { } planter)
+            return (false, "Stand next to a planter.");
+
+        var player = member.Session.Player;
+        var state = member.Area.State;
+
+        if (planter.Since is not { } since)
+        {
+            if (Count(player, OverworldCraft.Berries) < OverworldCraft.PlantCost)
+                return (false, $"Plant {OverworldCraft.PlantCost} berries here: you have {Count(player, OverworldCraft.Berries)}.");
+
+            Consume(player, OverworldCraft.Berries, OverworldCraft.PlantCost);
+            state.ReplacePiece(planter, planter with { Since = _world.PlaySeconds });
+            SaveWorldSoon();
+            return (true, $"You plant the berries. Ripe in {Minutes(OverworldCraft.GrowSeconds)}.");
+        }
+
+        if (RipeIn(since) > 0)
+            return (false, $"Still growing. Ripe in {Minutes(RipeIn(since))}.");
+
+        var berries = new ItemInstance(ItemCatalog.Get(OverworldCraft.Berries));
+
+        if (!player.Inventory.CanAdd(berries))
+            return (false, "Your backpack is full.");
+
+        player.Receive(berries, OverworldCraft.PlanterYield);
+        state.ReplacePiece(planter, planter with { Since = null });
+        SaveWorldSoon();
+        return (true, $"You pick {OverworldCraft.PlanterYield} berries.");
+    });
+
+    private void Garden()
+    {
+        foreach (var area in _areas.Values.Where(area => area.IsSurface))
+            foreach (var planter in area.State.Pieces.Where(piece => piece.Kind == nameof(PieceKind.Planter) && piece.Since is not null).ToList())
+            {
+                var stage = GrowthOf(planter) switch { >= 1 => 3, >= 0.5 => 2, _ => 1 };
+                var key = (area.Key, planter.X, planter.Y);
+
+                if (_planterStages.TryGetValue(key, out var known) && known == stage)
+                    continue;
+
+                var first = !_planterStages.ContainsKey(key);
+                _planterStages[key] = stage;
+
+                if (!first)
+                    area.State.ReplacePiece(planter, planter);
+            }
     }
 
     private List<LiveRecipeView>? FireView(Member member) =>

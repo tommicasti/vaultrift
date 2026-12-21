@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber'
 import { useEffect, useRef } from 'react'
 import { DepthTexture, HalfFloatType, Mesh, OrthographicCamera, PerspectiveCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2, WebGLRenderTarget } from 'three'
+import { clearPaintedTarget, setPaintedTarget } from './paintedTarget'
 
 const vertex = `
 varying vec2 vUv;
@@ -122,7 +123,9 @@ export function PaintedLook({ night, cold = false, indoor = false }: PaintedLook
   useEffect(() => {
     const created = createPass()
     pass.current = created
+    setPaintedTarget(created.target)
     return () => {
+      clearPaintedTarget(created.target)
       pass.current = null
       created.target.dispose()
       created.material.dispose()

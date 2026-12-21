@@ -1,5 +1,10 @@
 import { expect, test } from '@playwright/test'
 
+interface Zone {
+  zoneX: number
+  zoneY: number
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     Element.prototype.requestPointerLock = () => Promise.resolve()
@@ -32,6 +37,54 @@ test('a hero enters the open world and the world map opens', async ({ page }) =>
   await page.waitForTimeout(600)
   await page.keyboard.up('KeyW')
 
+  expect(errors).toEqual([])
+})
+
+test('walking out of the start zone crosses into the next one and stays there', async ({ page }) => {
+  const errors: string[] = []
+  const zones: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('websocket', socket =>
+    socket.on('framereceived', ({ payload }) => {
+      for (const record of String(payload).split('\u001e')) {
+        if (!record.trim()) continue
+        let message: { type?: number; target?: string; result?: { overworld?: Zone }; arguments?: { newFloor?: { overworld?: Zone } }[] }
+        try {
+          message = JSON.parse(record)
+        } catch {
+          continue
+        }
+        const overworld = message.type === 3 ? message.result?.overworld : message.target === 'Snapshot' ? message.arguments?.[0]?.newFloor?.overworld : undefined
+        if (!overworld) continue
+        const zone = `${overworld.zoneX},${overworld.zoneY}`
+        if (zones.at(-1) !== zone) zones.push(zone)
+      }
+    }),
+  )
+
+  await page.goto('/')
+  await page.locator('.home-overworld').first().click()
+  await page.locator('.home-world-row button.primary').first().click()
+  await expect(page.locator('.live-overworld')).toBeVisible({ timeout: 30_000 })
+  await expect.poll(() => zones.length, { timeout: 30_000 }).toBe(1)
+
+  await expect
+    .poll(
+      async () => {
+        await page.keyboard.down('KeyS')
+        return zones.length
+      },
+      { timeout: 40_000, intervals: [1_000] },
+    )
+    .toBeGreaterThan(1)
+  await page.waitForTimeout(2_500)
+  await page.keyboard.up('KeyS')
+
+  const [fromX, fromY] = zones[0].split(',').map(Number)
+  const [toX, toY] = zones[1].split(',').map(Number)
+  expect(Math.abs(toX - fromX) + Math.abs(toY - fromY)).toBe(1)
+  expect(zones).toHaveLength(2)
+  await expect(page.locator('.live-overworld')).toBeVisible()
   expect(errors).toEqual([])
 })
 

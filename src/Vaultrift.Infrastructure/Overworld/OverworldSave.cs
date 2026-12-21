@@ -17,7 +17,10 @@ public sealed record OverworldSave(
     IReadOnlyList<HeroPowerSave>? HeroPowers = null,
     IReadOnlyList<GuardianSave>? Guardians = null,
     IReadOnlyList<FedSave>? Fed = null,
-    IReadOnlyList<PrayerSave>? Prayers = null)
+    IReadOnlyList<PrayerSave>? Prayers = null,
+    IReadOnlyList<GoalSave>? Goals = null,
+    IReadOnlyList<PantrySave>? Pantry = null,
+    IReadOnlyList<QuestSave>? Quests = null)
 {
     public const int CurrentVersion = 1;
 
@@ -55,8 +58,14 @@ public sealed record PrayerSave(Guid Hero, int Zone, long ReadyAt);
 
 public sealed record HarvestSave(int X, int Y, long At);
 
-public sealed record PieceSave(string Kind, int X, int Y, int Rotation, IReadOnlyList<DepositItem>? Items = null, Guid? Owner = null);
+public sealed record PieceSave(string Kind, int X, int Y, int Rotation, IReadOnlyList<DepositItem>? Items = null, Guid? Owner = null, long? Since = null);
 
 public sealed record FedSave(Guid Hero, long Until);
+
+public sealed record GoalSave(Guid Hero, IReadOnlyList<string> Done);
+
+public sealed record PantrySave(Guid Hero, string Item, long SpoilsAt);
+
+public sealed record QuestSave(Guid Hero, string Quest, int Count, bool Done);
 
 public sealed record OverworldGrave(Guid Owner, string OwnerName, int X, int Y, IReadOnlyList<GraveItemSnapshot> Items);

@@ -4,6 +4,7 @@ import { AdditiveBlending, DoubleSide, Group, Mesh, MeshBasicMaterial, MeshStand
 import type { TilePosition } from '../api/types'
 import { cell } from './models'
 import { SceneLabel } from './SceneLabel'
+import { shapes } from './sharedGeometry'
 
 export interface Burst3D {
   key: string
@@ -72,15 +73,15 @@ function seeded(text: string): () => number {
 function Geometry({ shape }: { shape: Shape }) {
   switch (shape) {
     case 'shard':
-      return <octahedronGeometry args={[1, 0]} />
+      return <primitive object={shapes.octa()} attach="geometry" />
     case 'ring':
-      return <torusGeometry args={[1, 0.1, 6, 28]} />
+      return <primitive object={shapes.torus(0.1, 6, 28)} attach="geometry" />
     case 'cone':
-      return <coneGeometry args={[0.5, 1.6, 5]} />
+      return <primitive object={shapes.cone(0.5, 1.6, 5)} attach="geometry" />
     case 'dome':
-      return <sphereGeometry args={[1, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2]} />
+      return <primitive object={shapes.dome()} attach="geometry" />
     default:
-      return <icosahedronGeometry args={[1, 1]} />
+      return <primitive object={shapes.ico()} attach="geometry" />
   }
 }
 
@@ -225,17 +226,17 @@ export function LevelUpAura({ burst, x, y }: { burst: Burst3D; x: number; y: num
   return (
     <group ref={group} visible={false} position={[burst.x * cell, 0, burst.y * cell]}>
       <mesh material={materials.column} position={[0, 2.4, 0]}>
-        <cylinderGeometry args={[1.3, 1.5, 4.8, 24, 1, true]} />
+        <primitive object={shapes.cylinder(1.3, 1.5, 4.8, 24, true)} attach="geometry" />
       </mesh>
       <mesh material={materials.ring} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1, 0.06, 6, 32]} />
+        <primitive object={shapes.torus(0.06, 6, 32)} attach="geometry" />
       </mesh>
       <mesh material={materials.ring} rotation={[-Math.PI / 2, 0, 0]}>
-        <torusGeometry args={[1, 0.06, 6, 32]} />
+        <primitive object={shapes.torus(0.06, 6, 32)} attach="geometry" />
       </mesh>
       {sparks.map((_, index) => (
         <mesh key={index} material={materials.spark}>
-          <octahedronGeometry args={[1, 0]} />
+          <primitive object={shapes.octa()} attach="geometry" />
         </mesh>
       ))}
       <SceneLabel position={[0, 5.4, 0]} center zIndexRange={[20, 0]}>
@@ -331,27 +332,27 @@ function ProjectileView({ projectile }: { projectile: Projectile3D }) {
       {projectile.kind === 'fire' &&
         Array.from({ length: 6 }, (_, index) => (
           <mesh key={index} scale={index === 0 ? 0.42 : 0.3}>
-            <icosahedronGeometry args={[1, 1]} />
+            <primitive object={shapes.ico()} attach="geometry" />
             <meshBasicMaterial color={index === 0 ? '#fff0a0' : index < 3 ? '#ffa02a' : '#e8401a'} transparent opacity={1 - index * 0.13} />
           </mesh>
         ))}
       {projectile.kind === 'ice' &&
         Array.from({ length: 4 }, (_, index) => (
           <mesh key={index} scale={[0.14, 0.32, 0.14]}>
-            <octahedronGeometry args={[1, 0]} />
+            <primitive object={shapes.octa()} attach="geometry" />
             <meshStandardMaterial color="#dff6ff" emissive="#7ad8ff" emissiveIntensity={1.2} flatShading />
           </mesh>
         ))}
       {projectile.kind === 'wind' &&
         Array.from({ length: 4 }, (_, index) => (
           <mesh key={index}>
-            <torusGeometry args={[1, 0.08, 5, 18, Math.PI * 1.5]} />
+            <primitive object={shapes.torus(0.08, 5, 18, Math.PI * 1.5)} attach="geometry" />
             <meshBasicMaterial color={index % 2 === 0 ? '#eaffea' : '#9ae0a8'} transparent opacity={0.85 - index * 0.15} />
           </mesh>
         ))}
       {(projectile.kind === 'impact' || projectile.kind === 'lightning') && (
         <mesh scale={0.3}>
-          <octahedronGeometry args={[1, 0]} />
+          <primitive object={shapes.octa()} attach="geometry" />
           <meshBasicMaterial color={color} />
         </mesh>
       )}

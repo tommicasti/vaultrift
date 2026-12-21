@@ -104,10 +104,10 @@ public sealed partial class LiveFloor
         hero.AttackReadyAt = Time + profile.CooldownFor(hero.Speed, player.AttackSpeed);
         events.Add(new HeroSwung(hero.Id));
 
-        if (Totem is not null && AutoAim(hero, profile) is null && StrikeTotem(hero, events))
+        if (Totem is not null && !FoeAtHand(hero, profile) && StrikeTotem(hero, events))
             return;
 
-        if (AutoAim(hero, profile) is null && (OpenChest(hero, events) || Hail(hero, events)))
+        if (!FoeAtHand(hero, profile) && (OpenChest(hero, events) || Hail(hero, events)))
             return;
 
         if (AutoAim(hero, profile) is null && (TryShadowstep(hero, profile, events) || TryBreakTerrain(hero, events)))
@@ -165,6 +165,9 @@ public sealed partial class LiveFloor
 
         return reachable.FirstOrDefault(monster => InAimCone(hero, heading, monster)) ?? reachable.FirstOrDefault();
     }
+
+    private bool FoeAtHand(LiveHero hero, AttackProfile profile) =>
+        _monsters.Any(monster => !monster.IsDead && monster.Position.DistanceTo(hero.Position) <= Math.Min(profile.Reach, LiveRules.FixtureReach) + monster.Radius);
 
     private static bool InAimCone(LiveHero hero, Vector heading, LiveMonster monster)
     {
@@ -239,6 +242,14 @@ public sealed partial class LiveFloor
     {
         foreach (var projectile in _projectiles.ToList())
         {
+            if (projectile.Shooter is not null)
+            {
+                if (MoveBolt(projectile, events))
+                    _projectiles.Remove(projectile);
+
+                continue;
+            }
+
             var owner = _heroes.FirstOrDefault(hero => hero.Id == projectile.OwnerId);
 
             if (owner is null)

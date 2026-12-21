@@ -210,7 +210,8 @@ public static class LiveMapper
             monster.IsAwake,
             monster.IsMoving,
             monster.IsBurning,
-            floor.IsFrozen(monster));
+            floor.IsFrozen(monster),
+            monster.IsEnraged);
 
     private static LiveEventView ToView(LiveEvent liveEvent) => liveEvent switch
     {
@@ -249,6 +250,9 @@ public static class LiveMapper
         LiveBossPhaseChanged phase => new LiveEventView("BossPhaseChanged", MonsterId: phase.MonsterId, Ability: phase.Power.ToString(), Phase: phase.Phase),
         TilesChanged changed => new LiveEventView("TilesChanged", MonsterId: changed.MonsterId, Tiles: changed.Tiles.Select(tile => new[] { tile.X, tile.Y }).ToList(), Tile: DungeonMap.SymbolOf(changed.Tile).ToString()),
         HeroPulled pulled => new LiveEventView("HeroPulled", pulled.HeroId, pulled.MonsterId),
+        BossMoveTelegraphed telegraph => new LiveEventView("BossMoveTelegraphed", MonsterId: telegraph.MonsterId, Ability: telegraph.Move.ToString(), X: Round(telegraph.FromX), Y: Round(telegraph.FromY), Radius: telegraph.Radius, ToX: Round(telegraph.ToX), ToY: Round(telegraph.ToY), Seconds: telegraph.Seconds),
+        BossMoveLanded landed => new LiveEventView("BossMoveLanded", MonsterId: landed.MonsterId, Ability: landed.Move.ToString(), X: Round(landed.X), Y: Round(landed.Y)),
+        BossEnraged enraged => new LiveEventView("BossEnraged", MonsterId: enraged.MonsterId),
         HeroBlownAway blown => new LiveEventView("HeroBlownAway", blown.HeroId, blown.MonsterId, blown.Damage, Element: Element.Wind),
         HeroShardHit shard => new LiveEventView("HeroShardHit", shard.HeroId, shard.MonsterId, shard.Damage),
         HeroScorched scorched => new LiveEventView("HeroScorched", scorched.HeroId, Amount: scorched.Damage, Element: Element.Fire),

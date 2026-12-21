@@ -15,8 +15,11 @@ import { StatusBar } from '../components/StatusBar'
 import { describeEvent } from '../game/describeEvent'
 import type { Cue, Impact } from '../scene3d/Actor'
 import type { Aura } from '../scene3d/StatusAura'
+import { feel, popupDrift, popupScale } from '../game/feel'
+import { hitStop } from '../game/hitStop'
+import { lookDelta } from '../game/settings'
 import { hurtKick, kick } from '../game/shake'
-import { playSound, type SoundName } from '../game/sounds'
+import { duckAmbience, playSound, type SoundName } from '../game/sounds'
 import { heroAttackClip } from '../scene3d/models'
 import { canMouseLook, canTouchLook, loadCameraMode, saveCameraMode, type CameraMode } from '../scene3d/viewMode'
 import { defaultOrbit, headingVector, isMoveKey, maxOrbitPitch, minOrbitPitch, moveVector, orbitPitchPerPixel, orbitYawPerPixel, relativeMove, sameInput, sprintKeys, type MoveInput } from './input'
@@ -31,15 +34,21 @@ import { isNearby, remapNearby } from './nearby'
 import { explore, meetBosses, revealFrom, sightFrom, type Vision } from './topDownLayout'
 import { layoutKey, remember } from '../scene3d/vision'
 import { atlasOf, paintZone, storeZone } from './atlas'
-import { BenchPanel, BuildPalette, FirePanel, StoragePanel } from './OverworldCraftPanels'
-import { OverworldAltar, OverworldDeposit, OverworldGoals, OverworldEntrance, OverworldMinimap, OverworldStatus, OverworldStone, OverworldWorldMap, PowerChip } from './OverworldHud'
+import { BenchPanel, BuildPalette, FirePanel, RackPanel, StoragePanel } from './OverworldCraftPanels'
+import { OverworldAltar, OverworldDeposit, OverworldGoals, OverworldQuests, OverworldEntrance, OverworldMinimap, OverworldStatus, OverworldStone, OverworldWorldMap, PowerChip } from './OverworldHud'
 import { biomeNames } from '../game/biomes'
 import { outdoorBiomeAt } from '../scene3d/outdoorBiomes'
 import { RoomConnection } from './roomConnection'
+import { DialoguePanel } from './DialoguePanel'
+import { questFor } from './quests'
+import { bossInFocus, heroCaught, stillShowing, telegraphOf, type Telegraph } from './telegraphs'
+import { BossBar } from './BossBar'
+import { dialogues, type DialogueCommand } from '../game/dialogue/dialogue'
 import type { EquippedItem } from '../api/types'
-import type { HeroPower, LivePiece, PieceKind, LiveActionResponse, LiveDepositResult, LiveOverworldResult, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LiveNeighbour, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
+import type { HeroPower, LiveQuest, LivePiece, LivePlanter, PieceKind, LiveActionResponse, LiveDepositResult, LiveOverworldResult, LiveChest, LiveEvent, LiveHero, LiveHeroState, LiveItem, LiveMonster, LiveNeighbour, LivePartyMember, LiveSnapshot, LiveStairs, LiveWelcome } from './types'
 import './live.css'
 import { rewardNote } from '../game/rewardNote'
+import { noteMoment } from '../scene3d/hitchLog'
 
 const HeroPortrait3D = lazy(() => import('../scene3d/HeroPortrait3D'))
 
@@ -156,6 +165,18 @@ function sameRows(previous: readonly string[] | undefined, next: readonly string
   return previous !== undefined && previous.length === next.length && previous.every((row, index) => row === next[index])
 }
 
+const rottenFood = 'res-rotten-food'
+
+function planterHint(planter: LivePlanter): string {
+  if (planter.state === 'Ripe') return 'The berries are ripe. Press X to pick them.'
+  if (planter.state === 'Growing') return `Growing. Ripe in ${Math.max(1, Math.ceil(planter.ripeIn / 60))} min.`
+  return planter.berries >= 2 ? 'An empty planter. Press X to plant 2 berries.' : 'An empty planter. Bring 2 berries to plant.'
+}
+
+function rottenIn(hero: LiveHeroState): number {
+  return hero.inventory.filter(entry => entry.item.id === rottenFood).reduce((total, entry) => total + entry.quantity, 0)
+}
+
 export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [phase, setPhase] = useState<Phase>({ kind: 'connecting' })
   const [heroes, setHeroes] = useState<LiveHero[]>([])
@@ -164,6 +185,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [popups, setPopups] = useState<Popup[]>([])
   const [projectiles, setProjectiles] = useState<MovingProjectile[]>([])
   const [blasts, setBlasts] = useState<Blast[]>([])
+  const [telegraphs, setTelegraphs] = useState<Telegraph[]>([])
   const [sparks, setSparks] = useState<Spark[]>([])
   const [lunges] = useState(() => new Map<number, Lunge>())
   const [heroCues, setHeroCues] = useState(new Map<number, Cue>())
@@ -180,7 +202,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [aim, setAim] = useState<{ x: number; y: number } | null>(null)
   const atlasPainted = useRef({ zone: -1, at: 0 })
   const veilWarnedAt = useRef(-Infinity)
-  const [panel, setPanel] = useState<'bench' | 'fire' | 'chest' | 'locker' | null>(null)
+  const [panel, setPanel] = useState<'bench' | 'fire' | 'rack' | 'chest' | 'locker' | null>(null)
   const [chests, setChests] = useState<LiveChest[]>([])
   const chestsRef = useRef<LiveChest[]>([])
   const hintedChests = useRef(new Set<number>())
@@ -190,6 +212,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
   const [messages, setMessages] = useState<Message[]>([])
   const [inventoryOpen, setInventoryOpen] = useState(false)
   const [shopOpen, setShopOpen] = useState(false)
+  const [talking, setTalking] = useState<'merchant' | 'altar' | null>(null)
   const [travelOpen, setTravelOpen] = useState(false)
   const [depositOpen, setDepositOpen] = useState(false)
   const [stoneOpen, setStoneOpen] = useState(false)
@@ -216,7 +239,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     mapOpenRef.current = mapOpen
   }, [mapOpen])
   const mapRef = useRef<string[]>([])
-  const paused = inventoryOpen || shopOpen || travelOpen || victory || depositOpen || stoneOpen || panel !== null
+  const paused = inventoryOpen || shopOpen || travelOpen || victory || depositOpen || stoneOpen || panel !== null || talking !== null
   const [party, setParty] = useState<LivePartyMember[]>([])
   const partyRef = useRef<LivePartyMember[]>([])
   const [view, setView] = useState<CameraMode>(() => (mouseLook ? loadCameraMode() : 'third'))
@@ -276,6 +299,9 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         hints.push(hero.overworld ? 'Strike the stone to climb back to the surface.' : 'Strike the waystone to travel.')
       if (hero.overworld?.atBed && !before?.overworld?.atBed) hints.push(hero.overworld.sleepsHere ? 'Your bed. Press B to rest.' : 'A bed. Press B to sleep here and wake up here.')
       if (hero.overworld?.atDeposit && !before?.overworld?.atDeposit) hints.push('Your deposit. Press G to open it.')
+      if (hero.overworld?.rack && !before?.overworld?.rack) hints.push('A drying rack. Press X to dry meat.')
+      if (hero.overworld?.planter && hero.overworld.planter.state !== before?.overworld?.planter?.state) hints.push(planterHint(hero.overworld.planter))
+      if (before && rottenIn(hero) > rottenIn(before)) hints.push('Some of your food has gone bad. Food kept in a chest stays fresh.')
       if (hero.overworld?.altar && !before?.overworld?.altar) hints.push(`The altar of the ${hero.overworld.altar.bossName}.`)
       if (hero.overworld?.stone && !before?.overworld?.stone) hints.push('A power stone. Press X to see its powers.')
       if (hero.overworld?.bench && !before?.overworld?.bench) hints.push('A workbench. Press X to make and improve things.')
@@ -327,6 +353,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       const fresh: Popup[] = []
       const nextBlasts: Blast[] = []
       const nextSparks: Spark[] = []
+      const nextTelegraphs: Telegraph[] = []
+      const landedMoves: number[] = []
       const now = performance.now()
       const equipment = heroStateRef.current?.player.equipment ?? welcome.equipment
       const notes: string[] = []
@@ -374,8 +402,15 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
               if (!event.element && !foreseen) nextSparks.push({ key: ++cueId.current, x: spot.x, y: spot.y, kind: 'impact', start: now })
             }
             if (mine) {
+              if (!event.missed) duckAmbience()
               if (!foreseen || event.missed || event.critical) sound(event.missed ? 'miss' : event.critical ? 'crit' : 'hit')
-              if (event.critical && !event.missed) kick(0.22)
+              if (event.critical && !event.missed) {
+                kick(feel.criticalKick)
+                hitStop(feel.criticalStopMs)
+              } else if (!foreseen && !event.missed) {
+                kick(feel.hitKick)
+                hitStop(feel.hitStopMs)
+              }
             } else if (!event.missed) sound('hit', 0.45)
             if (spot)
               fresh.push({
@@ -385,6 +420,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
                 text: event.missed ? 'Miss' : `${event.amount ?? 0}`,
                 kind: event.missed ? 'miss' : event.critical ? 'critical' : 'damage',
                 until: now + popupMs,
+                scale: event.missed ? 1 : popupScale(event.amount ?? 0, spot.maxHealth, event.critical),
+                drift: popupDrift(),
               })
             break
           }
@@ -394,7 +431,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             if (event.monsterId !== undefined) nextMonsterCues.set(event.monsterId, cue('Death', true))
             if (spot && event.monsterId !== undefined) nextMonsterImpacts.set(event.monsterId, { ...impactOn(spot, heroSpot(event.heroId), 1), fatal: true })
             sound('kill', event.heroId === welcome.heroId ? 1 : 0.5)
-            if (event.heroId === welcome.heroId) kick(spot?.isBoss ? 0.6 : 0.12)
+            if (event.heroId === welcome.heroId) {
+              kick(spot?.isBoss ? feel.bossKillKick : feel.killKick)
+              hitStop(spot?.isBoss ? feel.bossKillStopMs : feel.killStopMs)
+            }
             if (spot)
               fallen.push({
                 monster: { ...spot, health: 0 },
@@ -417,6 +457,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
               sound(event.missed ? 'miss' : 'hurt', 1)
               if (!event.missed) {
                 hurtKick(event.amount ?? 0, hero?.maxHealth ?? 1)
+                duckAmbience()
                 hurt = true
               }
             }
@@ -496,7 +537,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             if (event.heroId === welcome.heroId && !welcome.isHost) notes.push('Only the host can lead the party down.')
             break
           case 'MerchantGreeted':
-            if (event.heroId === welcome.heroId) setShopOpen(true)
+            if (event.heroId === welcome.heroId) {
+              if (welcome.overworld) setTalking('merchant')
+              else setShopOpen(true)
+            }
             break
           case 'WaystoneTouched':
             if (event.heroId !== welcome.heroId) break
@@ -671,6 +715,32 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
               })
             break
           }
+          case 'BossMoveTelegraphed': {
+            const telegraph = telegraphOf(event, ++cueId.current, now + delayMs)
+            if (!telegraph) break
+            nextTelegraphs.push(telegraph)
+            const mine = latestHeroes.current.find(hero => hero.id === welcome.heroId)
+            if (mine && heroCaught(telegraph, mine)) notes.push(telegraph.move === 'Charge' ? 'The boss lowers its head: get out of the line!' : 'Get out of the red circle!')
+            sound('swing', 0.9)
+            break
+          }
+          case 'BossMoveLanded': {
+            if (event.monsterId !== undefined) landedMoves.push(event.monsterId)
+            if (event.ability === 'Slam' && event.x !== undefined && event.y !== undefined) {
+              nextBlasts.push({ key: ++cueId.current, x: event.x, y: event.y, radius: 2.4, element: null, start: now + delayMs })
+              sound('break', 1)
+              const mine = latestHeroes.current.find(hero => hero.id === welcome.heroId)
+              if (mine && Math.hypot(mine.x - event.x, mine.y - event.y) < 8) kick(feel.bossKillKick)
+            } else if (event.ability === 'Charge') sound('break', 0.7)
+            else sound('spell', 0.8)
+            break
+          }
+          case 'BossEnraged': {
+            const spot = spotOf(event.monsterId)
+            notes.push(`The ${spot?.name ?? 'boss'} is enraged and calls for help!`)
+            sound('level', 0.7)
+            break
+          }
           case 'SpellUnleashed':
             if (event.x !== undefined && event.y !== undefined)
               nextBlasts.push({
@@ -698,6 +768,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       if (fresh.length > 0) setPopups(current => [...current, ...fresh].slice(-24))
       if (notes.length > 0) addMessages(notes)
       if (opened.length > 0) setChests(current => current.filter(chest => !opened.includes(chest.id)))
+      if (nextTelegraphs.length > 0 || landedMoves.length > 0)
+        setTelegraphs(current => [...current.filter(telegraph => stillShowing(telegraph, now) && !landedMoves.includes(telegraph.monsterId)), ...nextTelegraphs])
       if (nextBlasts.length > 0) setBlasts(current => [...current.filter(blast => blast.start > now - 1000), ...nextBlasts])
       if (nextSparks.length > 0) setSparks(current => [...current.filter(spark => spark.start > now - sparkMs), ...nextSparks])
     },
@@ -709,6 +781,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     let floor = 0
     let zoneSeen = ''
     const enterFloor = (welcome: LiveWelcome) => {
+      noteMoment(welcome.overworld ? `zone ${welcome.overworld.zoneX},${welcome.overworld.zoneY}` : 'floor change')
       const sameFloor = sameRows(welcomeRef.current?.map, welcome.map)
       const before = welcomeRef.current?.overworld
       const after = welcome.overworld
@@ -738,6 +811,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       setItems(welcome.items)
       setPieces(welcome.overworld?.pieces ?? [])
       setPanel(null)
+      setTalking(null)
       if (welcome.overworld?.dungeon) setBuilding(null)
       setChests(welcome.chests)
       setStairs(welcome.stairs ?? null)
@@ -935,7 +1009,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         }
       const motion = {
         move: input,
-        speed: welcome.heroSpeed * (input.sprint ? welcome.sprintFactor : 1),
+        speed: welcome.heroSpeed * (input.sprint && !input.attack ? welcome.sprintFactor : 1),
         radius: welcome.heroRadius,
         currentSpeed: welcome.currentSpeed,
         solids,
@@ -1079,6 +1153,33 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     [showHero, addMessages],
   )
 
+  const talk = useCallback(
+    (command: DialogueCommand, quest?: LiveQuest): Promise<boolean> => {
+      const room = connection.current
+      if (command === 'trade') {
+        setShopOpen(true)
+        return Promise.resolve(true)
+      }
+      if (!room) return Promise.resolve(false)
+      const step =
+        command === 'summon' ? room.summon() : !quest ? null : command === 'accept' ? room.acceptQuest(quest.id) : room.turnInQuest(quest.id)
+      if (!step) return Promise.resolve(false)
+      return step
+        .then(result => {
+          if (result.hero) showHero(result.hero)
+          addMessages([result.message])
+          return result.ok
+        })
+        .catch((error: unknown) => {
+          addMessages([error instanceof Error ? error.message : 'That did not work.'])
+          return false
+        })
+    },
+    [showHero, addMessages],
+  )
+
+  const closeTalk = useCallback(() => setTalking(null), [])
+
   const interact = useCallback(() => {
     const here = heroStateRef.current?.overworld
     const world = welcomeRef.current?.overworld
@@ -1087,7 +1188,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     const sitesOf = (...kinds: string[]) => world.sites.filter(site => kinds.includes(site.kind))
     const piecesOf = (kind: string) => piecesRef.current.filter(piece => piece.kind === kind)
     const options: { spots: { x: number; y: number }[]; act: () => void }[] = []
-    if (here.altar) options.push({ spots: sitesOf('Altar'), act: () => progress(room => room.summon()) })
+    if (here.altar) options.push({ spots: sitesOf('Altar'), act: () => setTalking('altar') })
     if (here.entrance) options.push({ spots: sitesOf('Dungeon', 'Rift'), act: () => progress(room => room.enterDungeon()) })
     if (here.stone) options.push({ spots: sitesOf('PowerStone'), act: () => setStoneOpen(true) })
     if (here.shrine) options.push({ spots: sitesOf('Shrine'), act: () => progress(room => room.pray()) })
@@ -1095,6 +1196,8 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     if (here.locker) options.push({ spots: piecesOf('Locker'), act: () => setPanel('locker') })
     if (here.chest) options.push({ spots: piecesOf('Chest'), act: () => setPanel('chest') })
     if (here.fire) options.push({ spots: [...piecesOf('Fire'), ...sitesOf('Campfire')], act: () => setPanel('fire') })
+    if (here.rack) options.push({ spots: piecesOf('Rack'), act: () => setPanel('rack') })
+    if (here.planter) options.push({ spots: piecesOf('Planter'), act: () => progress(room => room.tend()) })
     const distance = (spots: { x: number; y: number }[]) => Math.min(Infinity, ...spots.map(spot => Math.hypot(spot.x - mine.x, spot.y - mine.y)))
     options.sort((a, b) => distance(a.spots) - distance(b.spots))
     options[0]?.act()
@@ -1199,14 +1302,18 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       predictedHits.current.set(id, now)
     }
     setMonsterImpacts(current => new Map([...current, ...impacts]))
-    window.setTimeout(() => playSound('hit'), contactMs)
+    window.setTimeout(() => {
+      playSound('hit')
+      hitStop(feel.hitStopMs)
+      kick(feel.hitKick)
+    }, contactMs)
   }, [trackHero, monsterBuffer])
 
   const pushInput = useCallback(() => {
     const held = sent.current
     const mine = latestHeroes.current.find(hero => hero.id === welcomeRef.current?.heroId)
     const quickness = 1 - Math.min(heroStateRef.current?.player.attackSpeed ?? 0, maxAttackSpeed) / 100
-    if (held.attack && !held.sprint && mine && performance.now() - localSwingAt.current >= (swingCadenceMs[mine.attack] ?? swingMs) * quickness) swingNow()
+    if (held.attack && mine && performance.now() - localSwingAt.current >= (swingCadenceMs[mine.attack] ?? swingMs) * quickness) swingNow()
     const keys = moveVector(pressed.current)
     const attack = attacking.current.key || attacking.current.mouse || attacking.current.auto
     const sprint = sprintKey.current || sprintTouchRef.current
@@ -1226,11 +1333,11 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       const orbiting = !!welcomeRef.current?.overworld && !flatRef.current
       const turned = orbiting ? relativeMove(move, orbit.current.yaw) : move
       const ranged = mine?.attack === 'Shoot' || mine?.attack === 'Cast'
-      const sight = orbiting && crosshairOn.current && !sprint && (attack || ranged) ? crosshairHeading(aimPoint.current, predictor.isReady ? predictor : mine, orbit.current.yaw) : null
+      const sight = orbiting && crosshairOn.current && (attack || ranged) ? crosshairHeading(aimPoint.current, predictor.isReady ? predictor : mine, orbit.current.yaw) : null
       input = { ...turned, aimX: sight?.x ?? 0, aimY: sight?.y ?? 0, attack, sprint }
     }
     if (sameInput(input, sent.current)) return
-    if (input.attack && !sent.current.attack && !input.sprint) swingNow()
+    if (input.attack && !sent.current.attack) swingNow()
     sent.current = input
     connection.current?.send(input)
   }, [swingNow, predictor])
@@ -1301,16 +1408,18 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       if (document.pointerLockElement !== gameElement.current) return
       if (viewRef.current !== 'first') {
         if (!welcomeRef.current?.overworld || flatRef.current) return
+        const turn = lookDelta(event.movementX, event.movementY)
         orbit.current = {
-          yaw: orbit.current.yaw - event.movementX * orbitYawPerPixel,
-          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + event.movementY * orbitPitchPerPixel)),
+          yaw: orbit.current.yaw - turn.x * orbitYawPerPixel,
+          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + turn.y * orbitPitchPerPixel)),
         }
         pushInput()
         return
       }
+      const turn = lookDelta(event.movementX, event.movementY)
       look.current = {
-        yaw: look.current.yaw - event.movementX * yawPerPixel,
-        pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - event.movementY * pitchPerPixel)),
+        yaw: look.current.yaw - turn.x * yawPerPixel,
+        pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - turn.y * pitchPerPixel)),
       }
       pushInput()
     }
@@ -1408,7 +1517,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         return
       }
       if (building) {
-        const kinds: PieceKind[] = ['Floor', 'Wall', 'Door', 'Roof', 'Bed', 'Chest', 'Fire', 'Bench', 'Locker']
+        const kinds: PieceKind[] = ['Floor', 'Wall', 'Door', 'Roof', 'Bed', 'Chest', 'Fire', 'Bench', 'Locker', 'Rack', 'Planter']
         const digit = /^Digit([1-9])$/.exec(event.code)
         if (digit) {
           setBuilding({ ...building, kind: kinds[Number(digit[1]) - 1] })
@@ -1532,6 +1641,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
     )
 
   const me = heroes.find(hero => hero.id === welcome.heroId)
+  const focusBoss = bossInFocus(monsters, metBosses, me)
   const player =
     heroState && me
       ? {
@@ -1593,9 +1703,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       }}
       onPointerMove={event => {
         if (orbiting.current !== event.pointerId) return
+        const turn = lookDelta(event.movementX, event.movementY)
         orbit.current = {
-          yaw: orbit.current.yaw - event.movementX * orbitYawPerPixel,
-          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + event.movementY * orbitPitchPerPixel)),
+          yaw: orbit.current.yaw - turn.x * orbitYawPerPixel,
+          pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + turn.y * orbitPitchPerPixel)),
         }
         pushInput()
       }}
@@ -1641,6 +1752,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           projectiles={projectiles}
           projectileBuffer={projectileBuffer}
           blasts={blasts}
+          telegraphs={telegraphs}
           sparks={sparks}
           heroCues={heroCues}
           monsterCues={monsterCues}
@@ -1649,6 +1761,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           monsterImpacts={monsterImpacts}
           popups={popups}
           night={overworldHero?.isNight ?? false}
+          weather={overworldHero?.weather}
           lantern={overworldHero?.light ?? 0}
           pieces={pieces}
           ghost={ghost}
@@ -1671,6 +1784,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           totem={heroState?.totem ?? null}
           graves={heroState?.graves ?? []}
           projectiles={projectiles}
+          telegraphs={telegraphs}
           popups={popups}
           explored={explored}
           sparks={sparks}
@@ -1762,11 +1876,13 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         </div>
       )}
       {trophies.length > 0 && <TrophyToast trophy={trophies[0]} onDone={nextTrophy} />}
+      {focusBoss && <BossBar boss={focusBoss} />}
       <div className="live-top">
         {overworld && (
           <div className="live-overworld" onPointerDown={event => event.stopPropagation()}>
             <OverworldStatus overworld={overworld} hero={overworldHero} me={me} />
-            {surface && overworldHero?.goals && <OverworldGoals goals={overworldHero.goals} />}
+            {surface && overworldHero?.goals && <OverworldGoals goals={overworldHero.goals} chapter={overworldHero.goalChapter} />}
+            {overworldHero?.quests && <OverworldQuests quests={overworldHero.quests} />}
             {surface && <OverworldMinimap overworld={overworld} map={map} explored={vision.explored} heroes={heroes} heroId={welcome.heroId} />}
             {overworldHero?.power && <PowerChip power={overworldHero.power} onUse={() => progress(room => room.usePower())} />}
             {overworldHero?.altar && <OverworldAltar altar={overworldHero.altar} onSummon={() => progress(room => room.summon())} />}
@@ -1910,9 +2026,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         onLook={
           view === 'first' && !flat
             ? (dx, dy) => {
+                const turn = lookDelta(dx, dy)
                 look.current = {
-                  yaw: look.current.yaw - dx * touchYawPerPixel,
-                  pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - dy * touchPitchPerPixel)),
+                  yaw: look.current.yaw - turn.x * touchYawPerPixel,
+                  pitch: Math.max(-maxPitch, Math.min(maxPitch, look.current.pitch - turn.y * touchPitchPerPixel)),
                 }
                 const mine = latestHeroes.current.find(hero => hero.id === welcome.heroId)
                 attacking.current.auto = mine !== undefined && !mine.dead && enemyAhead(mine, look.current.yaw, [...(monsterBuffer.latest()?.items.values() ?? [])].filter(monster => !isNearby(monster.id)))
@@ -1923,9 +2040,10 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         onOrbit={
           overworld && view !== 'first' && !flat
             ? (dx, dy) => {
+                const turn = lookDelta(dx, dy)
                 orbit.current = {
-                  yaw: orbit.current.yaw - dx * orbitYawPerPixel * 1.6,
-                  pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + dy * orbitPitchPerPixel * 1.6)),
+                  yaw: orbit.current.yaw - turn.x * orbitYawPerPixel * 1.6,
+                  pitch: Math.max(minOrbitPitch, Math.min(maxOrbitPitch, orbit.current.pitch + turn.y * orbitPitchPerPixel * 1.6)),
                 }
                 pushInput()
               }
@@ -1984,7 +2102,12 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
       )}
       {panel === 'fire' && overworldHero?.fire && (
         <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
-          <FirePanel recipes={overworldHero.fire} onCraft={recipeId => progress(room => room.craft(recipeId))} onClose={() => setPanel(null)} />
+          <FirePanel recipes={overworldHero.fire} fireOut={overworldHero.fireOut} onCraft={recipeId => progress(room => room.craft(recipeId))} onClose={() => setPanel(null)} />
+        </div>
+      )}
+      {panel === 'rack' && overworldHero?.rack && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <RackPanel recipes={overworldHero.rack} onCraft={recipeId => progress(room => room.craft(recipeId))} onClose={() => setPanel(null)} />
         </div>
       )}
       {panel === 'chest' && overworldHero?.chest && heroState && (
@@ -2040,6 +2163,17 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
           ? 'First person · click to look with the mouse · WASD to move · Shift to run · click or Space to attack · scroll out, V or Esc for third person'
           : `WASD or arrows to move · Shift to run · Space or click to attack · ${flat ? '' : 'V first person · '}E ability · 1–4 spells · Q R F quick slots · ${overworld ? `${flat ? '' : 'Mouse to look around, Esc frees it · '}X use · Z power · C build · ` : ''}Tab backpack · M map · Esc to leave`}
       </p>
+      {talking && (
+        <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
+          <DialoguePanel
+            graph={dialogues[talking]}
+            quest={questFor(overworldHero?.quests, talking === 'merchant' ? 'Merchant' : 'Altar')}
+            words={overworldHero?.altar ? { boss: overworldHero.altar.bossName } : undefined}
+            onCommand={talk}
+            onClose={closeTalk}
+          />
+        </div>
+      )}
       {shopOpen && player && heroState?.merchant && (
         <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
           <ShopScreen
@@ -2081,6 +2215,7 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
         <div className="live-overlay" onPointerDown={event => event.stopPropagation()}>
           <InventoryScreen
             player={player}
+            spoilsIn={Object.fromEntries((heroState.overworld?.pantry ?? []).map(food => [food.itemId, food.spoilsIn]))}
             entries={heroState.inventory}
             capacity={heroState.inventoryCapacity}
             disabled={false}

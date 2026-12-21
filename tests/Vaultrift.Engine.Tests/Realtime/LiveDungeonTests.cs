@@ -77,6 +77,41 @@ public sealed class LiveDungeonTests
     }
 
     [Fact]
+    public void AnArcherOpensAChestEvenWithAMonsterInBowRange()
+    {
+        var floor = Floor(new FixedLoot(new ItemInstance(TestItems.Sword)));
+        var player = new Player(new Position(1, 2), HeroStats, "Casti");
+        player.Inventory.TryAdd(new ItemInstance(TestGear.Bow));
+        player.Equip(player.Inventory.Entries[0].Id);
+        var hero = floor.AddHero(1, player);
+        floor.AddChest(new Position(3, 2));
+        floor.AddMonster(new Enemy(9, new Position(8, 1), Rat));
+        Walk(floor, 1, 1, 0, 1);
+
+        Assert.Equal(AttackStyle.Shoot, AttackProfile.For(hero.Player).Style);
+
+        var events = Strike(floor, 1);
+
+        Assert.Single(events.OfType<ChestLooted>());
+        Assert.Empty(floor.Chests);
+    }
+
+    [Fact]
+    public void AMonsterAtTheChestIsFoughtFirst()
+    {
+        var floor = Floor();
+        floor.AddHero(1, "Casti", "knight", HeroStats);
+        floor.AddChest(new Position(3, 2));
+        floor.AddMonster(new Enemy(9, new Position(3, 3), Rat));
+        Walk(floor, 1, 1, 0, 1);
+
+        var events = Strike(floor, 1);
+
+        Assert.DoesNotContain(events, e => e is ChestLooted);
+        Assert.Single(floor.Chests);
+    }
+
+    [Fact]
     public void AMimicSpringsToLifeInsteadOfPaying()
     {
         var floor = Floor();

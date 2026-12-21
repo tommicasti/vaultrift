@@ -17,7 +17,7 @@ import { Weather } from './Weather'
 import { DungeonMap } from './DungeonMap'
 import { Arcs, Bursts, LevelUpAura, levelUpSeconds, Projectiles, type Burst3D } from './Effects3D'
 import { FirstPersonHands } from './FirstPersonHands'
-import { buildBow, buildItem, buildStairs, buildTotem } from './creatures'
+import { buildBow, buildStairs, buildTotem } from './creatures'
 import { useKit, useKitObjects, type KitPiece } from './kit'
 import {
   biomeLook,
@@ -44,6 +44,9 @@ import { outlineMaterial, paintedMaterial } from './paintedMaterials'
 import { PaintedLook } from './PaintedLook'
 import { buildResource } from './resourceModels'
 import './scene3d.css'
+import { builtOnce, sharedModel } from './modelCache'
+import { shapes } from './sharedGeometry'
+import { buildItemModel } from './itemModels'
 
 interface Scene3DProps {
   game: GameState
@@ -618,7 +621,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
 function HeroRing() {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-      <ringGeometry args={[1.25, 1.45, 32]} />
+      <primitive object={shapes.ring(1.25, 1.45, 32)} attach="geometry" />
       <meshBasicMaterial color="#ffd36a" transparent opacity={0.65} />
     </mesh>
   )
@@ -878,7 +881,7 @@ export function BossAura({ scale }: { scale: number }) {
 
   return (
     <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]}>
-      <ringGeometry args={[1.3 * scale, 1.6 * scale, 6]} />
+      <primitive object={shapes.ring(1.3 * scale, 1.6 * scale, 6)} attach="geometry" />
       <meshStandardMaterial color="#ff3a3a" emissive="#ff2020" emissiveIntensity={1.2} transparent opacity={0.5} />
     </mesh>
   )
@@ -921,7 +924,7 @@ function Props({ game, kit, visible }: PropsProps) {
           <group position={[game.grave.x * cell, 0, game.grave.y * cell]}>
             <RarityRing color="#ff2a2a" size={1.35} />
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
-              <circleGeometry args={[1.4, 24]} />
+              <primitive object={shapes.circle(1.4, 24)} attach="geometry" />
               <meshBasicMaterial color="#ff2a2a" transparent opacity={0.22} depthWrite={false} />
             </mesh>
             <LootBeam color="#ff3a3a" pulse />
@@ -948,7 +951,7 @@ function Props({ game, kit, visible }: PropsProps) {
 }
 
 export function Built({ build, x, y }: { build: () => Object3D; x: number; y: number }) {
-  const object = useMemo(() => build(), [build])
+  const object = useMemo(() => builtOnce(build).clone(true), [build])
   return <primitive object={object} position={[x * cell, 0, y * cell]} />
 }
 
@@ -964,7 +967,7 @@ export function FloatingCrystal({ x, y, color, height }: { x: number; y: number;
 
   return (
     <mesh ref={ref} position={[x * cell, height, y * cell]} scale={[0.35, 0.6, 0.35]}>
-      <octahedronGeometry args={[1, 0]} />
+      <primitive object={shapes.octa()} attach="geometry" />
       <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.4} flatShading />
     </mesh>
   )
@@ -979,7 +982,7 @@ export function Glow({ x, y, color, height }: { x: number; y: number; color: str
 
   return (
     <mesh ref={ref} position={[x * cell, height, y * cell]}>
-      <sphereGeometry args={[0.45, 16, 16]} />
+      <primitive object={shapes.sphere(0.45, 16)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.85} />
     </mesh>
   )
@@ -1000,7 +1003,7 @@ export function LootBeam({ color, pulse }: { color: string; pulse: boolean }) {
 
   return (
     <mesh ref={ref} position={[0, 3.2, 0]}>
-      <cylinderGeometry args={[0.35, 0.6, 6.4, 12, 1, true]} />
+      <primitive object={shapes.cylinder(0.35, 0.6, 6.4, 12, true)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
     </mesh>
   )
@@ -1015,7 +1018,7 @@ export function RarityRing({ color, size }: { color: string; size: number }) {
 
   return (
     <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]}>
-      <ringGeometry args={[1.05 * size, 1.3 * size, 24]} />
+      <primitive object={shapes.ring(1.05 * size, 1.3 * size, 24)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.75} />
     </mesh>
   )
@@ -1034,10 +1037,8 @@ export function FloorItem({ x, y, item }: { x: number; y: number; item: ItemInfo
       copy.scale.setScalar(0.85)
       return copy
     }
-    if (item.category === 'Bow') return buildBow()
-    const resource = buildResource(item.id)
-    if (resource) return resource
-    return buildItem(item.category, color)
+    if (item.category === 'Bow') return sharedModel('bow', buildBow)
+    return sharedModel(`item:${item.id}:${item.category}:${item.rarity}`, () => buildResource(item.id) ?? buildItemModel(item, color))
   }, [item, weapons, color])
 
   useFrame(({ clock }) => {
@@ -1078,11 +1079,11 @@ function ItemAura({ color }: { color: string }) {
   return (
     <>
       <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]} renderOrder={4}>
-        <ringGeometry args={[0.75, 1.05, 32]} />
+        <primitive object={shapes.ring(0.75, 1.05, 32)} attach="geometry" />
         <meshBasicMaterial color={color} transparent depthTest={false} depthWrite={false} blending={AdditiveBlending} />
       </mesh>
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]} renderOrder={3}>
-        <circleGeometry args={[0.75, 24]} />
+        <primitive object={shapes.circle(0.75, 24)} attach="geometry" />
         <meshBasicMaterial color={color} transparent opacity={0.3} depthTest={false} depthWrite={false} blending={AdditiveBlending} />
       </mesh>
       <mesh ref={pillar} position={[0, 1.4, 0]} renderOrder={3}>

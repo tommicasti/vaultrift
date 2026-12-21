@@ -58,7 +58,7 @@ public sealed record LiveTileView(int X, int Y);
 
 public sealed record LiveShrineView(int ReadyIn);
 
-public sealed record LivePieceView(string Kind, int X, int Y, int Rotation);
+public sealed record LivePieceView(string Kind, int X, int Y, int Rotation, double? Growth = null);
 
 public sealed record LiveCostView(string ItemId, string Name, int Need, int Have);
 
@@ -118,9 +118,22 @@ public sealed record LiveOverworldHero(
     bool Chilled = false,
     LiveStorageView? Locker = null,
     LiveShrineView? Shrine = null,
-    IReadOnlyList<LiveGoalView>? Goals = null);
+    IReadOnlyList<LiveGoalView>? Goals = null,
+    string? GoalChapter = null,
+    IReadOnlyList<LivePantryView>? Pantry = null,
+    string? Weather = null,
+    string? FireOut = null,
+    IReadOnlyList<LiveRecipeView>? Rack = null,
+    LivePlanterView? Planter = null,
+    IReadOnlyList<LiveQuestView>? Quests = null);
 
 public sealed record LiveGoalView(string Id, string Title, string Hint, bool Done);
+
+public sealed record LiveQuestView(string Id, string Giver, string Title, string Objective, int Count, int Needed, int Coins, int Experience, string? State, bool GiverNear);
+
+public sealed record LivePantryView(string ItemId, int SpoilsIn);
+
+public sealed record LivePlanterView(string State, int RipeIn, int Berries);
 
 public sealed record LiveChestView(int Id, int X, int Y);
 
@@ -202,7 +215,8 @@ public sealed record LiveMonsterView(
     bool Awake,
     bool Moving,
     bool Burning,
-    bool Frozen);
+    bool Frozen,
+    bool Enraged = false);
 
 public sealed record LiveProjectileView(int Id, int OwnerId, string Kind, double X, double Y, double Facing, Element? Element);
 
@@ -227,6 +241,9 @@ public sealed record LiveEventView(
     IReadOnlyList<int[]>? Tiles = null,
     string? Tile = null,
     int? Phase = null,
-    string? Reason = null);
+    string? Reason = null,
+    double? ToX = null,
+    double? ToY = null,
+    double? Seconds = null);
 
 public sealed record LiveActionResponse(IReadOnlyList<EventResponse> Events, LiveHeroState Hero);

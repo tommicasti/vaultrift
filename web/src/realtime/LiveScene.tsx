@@ -1,7 +1,7 @@
 import type { BurstKind } from './liveEffects'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from 'react'
+import { AdditiveBlending, Color, DirectionalLight, Group, Mesh, MeshBasicMaterial, PCFShadowMap, PerspectiveCamera, Plane, Raycaster, Vector2, Vector3 } from 'three'
 import type { EquippedItem, ItemInfo, MerchantState, TotemState, WaystoneState } from '../api/types'
 import { Actor, type Cue, type Impact, type Tracked } from '../scene3d/Actor'
 import { Decor } from '../scene3d/Decor'
@@ -41,6 +41,19 @@ import { PaintedLook } from '../scene3d/PaintedLook'
 import { PaintedSky } from '../scene3d/PaintedSky'
 import { moodOf, skyColors } from '../scene3d/skyColors'
 import './live.css'
+import { FrameStatsOverlay, FrameStatsProbe } from '../scene3d/FrameStats'
+import { onSettings, settings, updateSettings } from '../game/settings'
+import { playStep, setAmbience } from '../game/sounds'
+import { ambienceFor, runningShare, strideFor, surfaceFor, walkOn } from '../game/soundscape'
+import { tileAt } from './prediction'
+import { Precipitation } from '../scene3d/Precipitation'
+import { Atmosphere } from '../scene3d/Atmosphere'
+import { armLength, easeArm, easeLead, wallsOf } from './cameraArm'
+import { TelegraphMarks } from './TelegraphMarks'
+import { StaticGroup } from '../scene3d/StaticGroup'
+import { PaintedCulling } from '../scene3d/Painted'
+import type { Telegraph } from './telegraphs'
+import { mixColor, weatherLook } from '../scene3d/weatherLook'
 
 export interface Popup {
   key: number
@@ -50,6 +63,8 @@ export interface Popup {
   kind: 'damage' | 'critical' | 'miss' | 'hurt' | 'reward' | 'level' | 'burn' | 'frozen'
   until: number
   levelUpHero?: number
+  scale?: number
+  drift?: number
 }
 
 export interface LiveCue extends Cue {
@@ -120,6 +135,7 @@ interface LiveSceneProps {
   projectiles: MovingProjectile[]
   projectileBuffer: FrameBuffer<MovingProjectile>
   blasts: Blast[]
+  telegraphs?: Telegraph[]
   sparks: Spark[]
   heroes: LiveHero[]
   monsters: LiveMonster[]
@@ -136,6 +152,7 @@ interface LiveSceneProps {
   monsterImpacts: Map<number, Impact>
   popups: Popup[]
   night?: boolean
+  weather?: string | null
   lantern?: number
   pieces?: LivePiece[]
   ghost?: { kind: PieceKind; x: number; y: number; rotation: number; valid: boolean } | null
@@ -261,6 +278,20 @@ export function LiveScene(props: LiveSceneProps) {
     }
   }, [])
 
+  const [stats, setStats] = useState(() => settings().stats)
+
+  useEffect(() => onSettings(chosen => setStats(chosen.stats)), [])
+
+  useEffect(() => {
+    const toggle = (event: KeyboardEvent) => {
+      if (event.key !== 'F3') return
+      event.preventDefault()
+      updateSettings({ stats: !settings().stats })
+    }
+    window.addEventListener('keydown', toggle)
+    return () => window.removeEventListener('keydown', toggle)
+  }, [])
+
   const firstPerson = view === 'first'
 
   return (
@@ -270,7 +301,10 @@ export function LiveScene(props: LiveSceneProps) {
         <Suspense fallback={null}>
           <LiveWorld {...props} zoom={zoom} markers={markers} />
         </Suspense>
+        {stats && <FrameStatsProbe />}
+        <PaintedCulling />
       </Canvas>
+      {stats && <FrameStatsOverlay view={lowPower ? '3d low power' : '3d'} />}
       <PartyMarkers heroes={others} bosses={bosses} markers={markers} />
       <div className="scene3d-vignette" />
       {firstPerson && <div className="live-crosshair" />}
@@ -320,6 +354,7 @@ function LiveWorld({
   projectiles,
   projectileBuffer,
   blasts,
+  telegraphs = [],
   sparks,
   heroes,
   monsters,
@@ -336,6 +371,7 @@ function LiveWorld({
   monsterImpacts,
   popups,
   night = false,
+  weather: skyWeather = null,
   lantern = 0,
   pieces = noPieces,
   ghost = null,
@@ -350,8 +386,16 @@ function LiveWorld({
   const zoneTiles = useStaggeredZones(allZones)
   const here = outdoor ? outdoorBiomeAt(outdoor.biomes, me?.x ?? 0, me?.y ?? 0) : ''
   const mood = moodOf(here, night)
+  const indoor = !outdoor
+
+  useEffect(() => {
+    setAmbience(ambienceFor(here, Boolean(night), indoor, skyWeather))
+  }, [here, night, indoor, skyWeather])
+
+  useEffect(() => () => setAmbience(null), [])
   const sky = mood === 'night' ? outdoorNight : mood === 'cold' ? outdoorCold : mood === 'ash' ? outdoorAsh : outdoorDay
-  const fogColor = outdoor ? skyColors[mood].horizon : voidColor
+  const weather = weatherLook(outdoor ? skyWeather : null)
+  const fogColor = outdoor ? mixColor(skyColors[mood].horizon, weather.tint, weather.tintShare) : voidColor
   const look = outdoor ? { ...biomeLook(welcome.biome), ambient: sky.ambient, light: sky.light, dim: sky.dim } : biomeLook(welcome.biome)
   const focusY = map.length + 2
   const firstPerson = view === 'first'
@@ -361,6 +405,7 @@ function LiveWorld({
     setWadingMap(outdoor ? map : null)
     return () => setWadingMap(null)
   }, [outdoor, map])
+  const walls = useMemo(() => wallsOf(map), [map])
   const lit = useCallback((x: number, y: number) => map[y]?.[x] !== '#' && vision.explored.has(`${x},${y}`), [map, vision.explored])
   const myWeapon = equipment.find(equipped => equipped.slot === 'MainHand')?.item
 
@@ -388,12 +433,14 @@ function LiveWorld({
     <>
       <MoodBlend
         fog={fogColor}
-        near={outdoor ? (night ? 16 : 70) : firstPerson ? 20 : 34 * reach}
-        far={outdoor ? (night ? 60 * reach : 175 * reach) : firstPerson ? 56 : 90 * reach}
+        near={outdoor ? (night ? 16 : 70) * weather.near : firstPerson ? 20 : 34 * reach}
+        far={outdoor ? (night ? 60 * reach : 175 * reach) * weather.far : firstPerson ? 56 : 90 * reach}
         sky={look.ambient}
         ground={outdoor ? sky.ground : '#000000'}
-        intensity={look.dim ?? 1}
+        intensity={(look.dim ?? 1) * (outdoor ? weather.dim : 1)}
       />
+      {outdoor && weather.precipitation && <Precipitation look={weather.precipitation} follow={follow} density={lowPower ? 0.5 : 1} />}
+      <Atmosphere biome={here} night={Boolean(night)} weather={skyWeather} indoor={indoor} follow={follow} density={lowPower ? 0.5 : 1} />
       {outdoor && <PaintedSky night={night} mood={mood} />}
       <PaintedLook night={outdoor ? night : false} cold={mood === 'cold'} indoor={!outdoor} />
       <CompassTracker
@@ -411,6 +458,14 @@ function LiveWorld({
             })),
         ]}
       />
+      <Footsteps
+        follow={follow}
+        map={map}
+        biomeAt={(x, y) => (outdoor ? outdoorBiomeAt(outdoor.biomes, x, y) : '')}
+        indoor={!outdoor}
+        alive={!(me?.dead ?? false)}
+        speed={welcome.heroSpeed}
+      />
       <FollowCamera
         follow={follow}
         light={look.light}
@@ -423,6 +478,7 @@ function LiveWorld({
         aimRef={aimRef}
         lantern={outdoor && night ? lantern : 0}
         outdoor={outdoor !== null}
+        solidTop={walls}
       />
       {firstPerson && (
         <FirstPersonHands
@@ -443,7 +499,7 @@ function LiveWorld({
             </group>
           )}
           {zoneTiles.map(zone => (
-            <group key={zone.key} position={[zone.x * cell, 0, zone.y * cell]}>
+            <StaticGroup key={zone.key} x={zone.x * cell} z={zone.y * cell}>
               <Outdoors
                 map={zone.map}
                 biomes={zone.biomes}
@@ -455,7 +511,7 @@ function LiveWorld({
                 originY={zone.originY}
               />
               {!zone.main && zone.pieces && <Buildings pieces={zone.pieces} hideRoofs={false} />}
-            </group>
+            </StaticGroup>
           ))}
         </>
       ) : (
@@ -591,6 +647,7 @@ function LiveWorld({
           track={() => projectileBuffer.sample(projectile.id, performance.now(), projectile.ownerId === welcome.heroId ? renderDelaySeconds : 0) ?? projectile}
         />
       ))}
+      <TelegraphMarks telegraphs={telegraphs} />
       {blasts.map(blast => (
         <BlastRing key={blast.key} blast={blast} />
       ))}
@@ -606,7 +663,9 @@ function LiveWorld({
         })}
       {popups.map(popup => (
         <SceneLabel key={popup.key} position={[popup.x * cell, 3.4, popup.y * cell]} center zIndexRange={[30, 0]}>
-          <div className={`live-popup live-popup-${popup.kind}`}>{popup.text}</div>
+          <div className={`live-popup live-popup-${popup.kind}`} style={{ '--pop-scale': popup.scale ?? 1, '--pop-drift': `${popup.drift ?? 0}px` } as CSSProperties}>
+            {popup.text}
+          </div>
         </SceneLabel>
       ))}
     </>
@@ -644,6 +703,7 @@ function HeroActor({ hero, label, mainHand, gear, cue, impact, aura, track }: He
       look={hero.look}
       ghostly={hero.invisible || hero.away}
       track={track}
+      heldByHits={!label}
     >
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.06, 0]}>
         <ringGeometry args={[1.05, 1.35, 40]} />
@@ -769,7 +829,7 @@ function StatusRing({ color, size, flicker }: { color: string; size: number; fli
 
 function Projectile({ projectile, track }: { projectile: MovingProjectile; track: () => Tracked }) {
   const group = useRef<Group>(null)
-  const color = projectile.element ? elementColors[projectile.element] : '#f3e2c0'
+  const color = projectile.element ? elementColors[projectile.element] : projectile.kind === 'Bolt' ? '#ff5a3a' : '#f3e2c0'
 
   useFrame(() => {
     const spot = track()
@@ -789,13 +849,27 @@ function Projectile({ projectile, track }: { projectile: MovingProjectile; track
             <meshBasicMaterial color={color} transparent opacity={0.35} depthWrite={false} />
           </mesh>
         </>
+      ) : projectile.kind === 'Bolt' ? (
+        <>
+          <mesh>
+            <sphereGeometry args={[0.45, 10, 10]} />
+            <meshBasicMaterial color={color} />
+          </mesh>
+          <mesh>
+            <sphereGeometry args={[0.85, 10, 10]} />
+            <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} />
+          </mesh>
+        </>
       ) : (
         <>
           <mesh>
             <sphereGeometry args={[0.8, 14, 14]} />
             <meshBasicMaterial color={color} />
           </mesh>
-          <pointLight color={color} intensity={18} distance={9} decay={1.6} />
+          <mesh>
+            <sphereGeometry args={[1.9, 12, 12]} />
+            <meshBasicMaterial color={color} transparent opacity={0.22} depthWrite={false} blending={AdditiveBlending} />
+          </mesh>
         </>
       )}
     </group>
@@ -822,6 +896,36 @@ function BlastRing({ blast }: { blast: Blast }) {
     </mesh>
   )
 }
+interface FootstepsProps {
+  follow: () => Tracked
+  map: string[]
+  biomeAt: (x: number, y: number) => string
+  indoor: boolean
+  alive: boolean
+  speed: number
+}
+
+function Footsteps({ follow, map, biomeAt, indoor, alive, speed }: FootstepsProps) {
+  const last = useRef<{ x: number; y: number } | null>(null)
+  const walked = useRef(0)
+
+  useFrame((_, delta) => {
+    const spot = follow()
+    const previous = last.current
+    last.current = { x: spot.x, y: spot.y }
+    if (!previous || !alive || delta <= 0) return
+    const moved = Math.hypot(spot.x - previous.x, spot.y - previous.y)
+    const next = walkOn(walked.current, moved, strideFor(moved / delta > speed * runningShare))
+    walked.current = next.walked
+    if (!next.step) return
+    const x = Math.round(spot.x)
+    const y = Math.round(spot.y)
+    playStep(surfaceFor(tileAt(map, x, y), biomeAt(x, y), indoor))
+  })
+
+  return null
+}
+
 interface AimArcProps {
   follow: () => Tracked
   facing: number
@@ -952,6 +1056,7 @@ interface FollowCameraProps {
   aimRef?: { current: { x: number; y: number } | null }
   lantern: number
   outdoor: boolean
+  solidTop?: (tileX: number, tileY: number) => number
 }
 
 
@@ -1021,12 +1126,14 @@ const screenCentre = new Vector2(0, 0)
 const groundPlane = new Plane(new Vector3(0, 1, 0), 0)
 const aimPoint = new Vector3()
 
-function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look, orbit, aimRef, lantern, outdoor }: FollowCameraProps) {
+function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look, orbit, aimRef, lantern, outdoor, solidTop }: FollowCameraProps) {
   const { camera, size } = useThree()
   const sun = useRef<DirectionalLight>(null)
   const glow = useRef<Group>(null)
   const focus = useRef<Vector3 | null>(null)
   const eye = useRef(eyeHeight)
+  const arm = useRef<number | null>(null)
+  const lead = useRef({ x: 0, y: 0 })
 
   useFrame(state => {
     const view = state.camera
@@ -1041,8 +1148,13 @@ function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look, orbi
     const spot = follow()
     const target = new Vector3(spot.x * cell, 0, spot.y * cell)
     if (firstPerson) focus.current = target.clone()
-    else if (!focus.current || focus.current.distanceTo(target) > cell * 9) focus.current = target.clone()
-    else focus.current.lerp(target, Math.min(1, delta * 10))
+    else if (!focus.current || focus.current.distanceTo(target) > cell * 9) {
+      focus.current = target.clone()
+      lead.current = { x: 0, y: 0 }
+      arm.current = null
+    } else focus.current.lerp(target, Math.min(1, delta * 10))
+    lead.current = firstPerson ? { x: 0, y: 0 } : easeLead(lead.current, spot.moving, spot.facing, delta)
+    const aim = focus.current.clone().add(new Vector3(lead.current.x * cell, 0, lead.current.y * cell))
 
     if (firstPerson) {
       eye.current += ((alive ? eyeHeight : fallenEye) - eye.current) * Math.min(1, delta * 3)
@@ -1056,11 +1168,15 @@ function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look, orbi
         const { yaw, pitch } = orbit?.current ?? defaultOrbit
         const back = new Vector3(-Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch))
         const shoulder = new Vector3(-Math.cos(yaw), 0, Math.sin(yaw)).multiplyScalar(shoulderOffset * Math.min(1.4, zoom))
-        camera.position.copy(focus.current).addScaledVector(back, outdoorOffset.length() * zoom * portraitFactor(aspect)).add(shoulder)
-        camera.lookAt(focus.current.clone().add(shoulder).add(new Vector3(Math.sin(yaw) * -outdoorLookAhead.z, outdoorLookAhead.y, Math.cos(yaw) * -outdoorLookAhead.z)))
+        const reach = outdoorOffset.length() * zoom * portraitFactor(aspect)
+        const pivot = focus.current.clone().add(shoulder)
+        const wanted = solidTop ? armLength(pivot, pivot.clone().addScaledVector(back, reach), solidTop, cell) : reach
+        arm.current = arm.current === null ? wanted : easeArm(arm.current, wanted, delta)
+        camera.position.copy(pivot).addScaledVector(back, arm.current)
+        camera.lookAt(aim.clone().add(shoulder).add(new Vector3(Math.sin(yaw) * -outdoorLookAhead.z, outdoorLookAhead.y, Math.cos(yaw) * -outdoorLookAhead.z)))
       } else {
-        camera.position.copy(focus.current).addScaledVector(offsetFor(aspect), zoom * portraitFactor(aspect))
-        camera.lookAt(focus.current.clone().add(lookAhead))
+        camera.position.copy(aim).addScaledVector(offsetFor(aspect), zoom * portraitFactor(aspect))
+        camera.lookAt(aim.clone().add(lookAhead))
       }
     }
 
@@ -1101,7 +1217,7 @@ function FollowCamera({ follow, light, dim, zoom, firstPerson, alive, look, orbi
       />
       <group ref={glow}>
         <pointLight position={[0, 5, 1]} color={light} intensity={70 * (0.3 + 0.7 * dim)} distance={34 * (0.4 + 0.6 * dim)} decay={1.4} />
-        {lantern > 0 && <pointLight position={[0.6, 2.2, 0.4]} color="#ffb85a" intensity={90} distance={lantern * cell * 1.3} decay={1.2} />}
+        <pointLight position={[0.6, 2.2, 0.4]} color="#ffb85a" intensity={lantern > 0 ? 90 : 0} distance={Math.max(1, lantern) * cell * 1.3} decay={1.2} />
       </group>
     </>
   )

@@ -66,8 +66,8 @@ export function buildResource(id: string): Object3D | null {
     return model
   }
 
-  if (id === 'res-raw-meat' || id === 'food-roast') {
-    const meat = id === 'food-roast' ? '#8a4a2a' : '#d8606a'
+  if (id === 'res-raw-meat' || id === 'food-roast' || id === 'res-rotten-food' || id === 'food-dried-meat') {
+    const meat = id === 'food-roast' ? '#8a4a2a' : id === 'res-rotten-food' ? '#7a8a4a' : id === 'food-dried-meat' ? '#6a2e22' : '#d8606a'
     model.add(at(new Mesh(new SphereGeometry(0.3, 12, 10), paint(meat)), 0.12, 0.32, 0))
     model.add(at(new Mesh(new CylinderGeometry(0.06, 0.06, 0.5, 8), paint('#f0e8d8')), -0.26, 0.32, 0, 0, Math.PI / 2))
     model.add(at(new Mesh(new SphereGeometry(0.09, 8, 8), paint('#f0e8d8')), -0.52, 0.32, 0))

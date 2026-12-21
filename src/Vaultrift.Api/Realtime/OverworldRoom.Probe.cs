@@ -1,6 +1,9 @@
+using Vaultrift.Engine.Gameplay;
+using Vaultrift.Engine.Items;
 using Vaultrift.Engine.Overworld;
 using Vaultrift.Engine.Realtime;
 using Vaultrift.Engine.World;
+using Vaultrift.Infrastructure.Overworld;
 
 namespace Vaultrift.Api.Realtime;
 
@@ -56,5 +59,85 @@ public sealed partial class OverworldRoom
     {
         lock (_gate)
             return _areas.Keys.Where(key => key.IsSurface).Select(key => key.Zone).ToList();
+    }
+
+    internal LiveItem? DropIn(ZoneCoord zone, Position at, ItemInstance item)
+    {
+        lock (_gate)
+            return _areas.TryGetValue(new AreaKey(zone, 0), out var area) && area.Floor.Drop(at, item) ? area.Floor.Items[^1] : null;
+    }
+
+    internal (string Chapter, IReadOnlyList<LiveGoalView> Goals) GoalsOf(string connectionId)
+    {
+        lock (_gate)
+            return _members.TryGetValue(connectionId, out var member) ? Goals(member, _world.HasBed(member.Session.Id)) : ("", []);
+    }
+
+    internal Player? PlayerOf(string connectionId)
+    {
+        lock (_gate)
+            return _members.TryGetValue(connectionId, out var member) ? member.Session.Player : null;
+    }
+
+    internal LiveOverworldHero? OverworldOf(string connectionId)
+    {
+        lock (_gate)
+            return _members.TryGetValue(connectionId, out var member) ? HeroState(member).Overworld : null;
+    }
+
+    internal void PlaceBeside(string connectionId, PieceKind kind, int dx, int dy)
+    {
+        lock (_gate)
+        {
+            if (!_members.TryGetValue(connectionId, out var member))
+                return;
+
+            var tile = Collision.TileOf(member.Hero.Position);
+            member.Area.State.AddPiece(new PieceSave(kind.ToString(), tile.X + dx, tile.Y + dy, 0));
+        }
+    }
+
+    internal ZoneSite? VisitSite(string connectionId, ZoneSiteKind kind, OverworldBiome? biome = null)
+    {
+        lock (_gate)
+        {
+            if (!_members.TryGetValue(connectionId, out var member))
+                return null;
+
+            for (var radius = 0; radius <= 12; radius++)
+                for (var x = -radius; x <= radius; x++)
+                    for (var y = -radius; y <= radius; y++)
+                    {
+                        if (Math.Max(Math.Abs(x), Math.Abs(y)) != radius)
+                            continue;
+
+                        var coord = new ZoneCoord(ZoneCoord.Start.X + x, ZoneCoord.Start.Y + y);
+
+                        if (!coord.IsInsideWorld)
+                            continue;
+
+                        var site = _world.ZoneAt(coord).Sites.FirstOrDefault(site => site.Kind == kind && (biome is null || site.Biome == biome));
+
+                        if (site is null)
+                            continue;
+
+                        Transfer(member, new AreaKey(coord, 0), new Vector(site.At.X + 0.5, site.At.Y + 1.5));
+                        member.Area.Floor.SetInput(member.Hero.Id, HeroInput.Idle);
+                        Proximity();
+                        return site;
+                    }
+
+            return null;
+        }
+    }
+
+    internal void Slay(string connectionId, string monsterId, int count)
+    {
+        lock (_gate)
+        {
+            if (_members.TryGetValue(connectionId, out var member))
+                for (var kill = 0; kill < count; kill++)
+                    Hunted(member, monsterId);
+        }
     }
 }

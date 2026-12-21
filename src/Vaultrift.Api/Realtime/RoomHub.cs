@@ -16,7 +16,7 @@ namespace Vaultrift.Api.Realtime;
 public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService vault, TimeProvider time) : Hub
 {
     public const string HostLeftMessage = "The host left: the world closed.";
-    public const int Protocol = 6;
+    public const int Protocol = 7;
 
     public async Task<LiveWelcome> Create(Guid heroId, Guid worldId, bool shared)
     {
@@ -113,6 +113,15 @@ public sealed class RoomHub(RoomRegistry rooms, TurnRegistry turns, VaultService
 
     public LiveOverworldResponse Pray() =>
         OverworldRoom().Pray(Context.ConnectionId);
+
+    public LiveOverworldResponse Tend() =>
+        OverworldRoom().Tend(Context.ConnectionId);
+
+    public LiveOverworldResponse AcceptQuest(string questId) =>
+        OverworldRoom().AcceptQuest(Context.ConnectionId, questId);
+
+    public LiveOverworldResponse TurnInQuest(string questId) =>
+        OverworldRoom().TurnInQuest(Context.ConnectionId, questId);
 
     public LiveOverworldResponse StoreLocker(int entryId) =>
         OverworldRoom().StoreLocker(Context.ConnectionId, entryId);
