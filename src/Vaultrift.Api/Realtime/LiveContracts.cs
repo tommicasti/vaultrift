@@ -197,7 +197,8 @@ public sealed record LiveHeroView(
     bool Bulwark,
     bool Fury,
     bool Away,
-    string? Look = null);
+    string? Look = null,
+    int Level = 1);
 
 public sealed record LiveMonsterView(
     int Id,

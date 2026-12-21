@@ -275,6 +275,38 @@
   color: #ffd98a;
 }
 
+.live-party li small {
+  opacity: 0.75;
+}
+
+.live-party-health {
+  display: block;
+  width: 70px;
+  height: 4px;
+  margin: 1px 0 3px;
+  border-radius: 2px;
+  background: rgb(0 0 0 / 60%);
+  overflow: hidden;
+}
+
+.live-party-health span {
+  display: block;
+  height: 100%;
+  background: linear-gradient(#7be07a, #2f9e3a);
+}
+
+.live-ally {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.live-name small {
+  opacity: 0.8;
+}
+
 .live-name {
   padding: 0.05rem 0.4rem;
   border-radius: 6px;

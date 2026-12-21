@@ -488,7 +488,7 @@ public sealed partial class OverworldRoom : ILiveRoom
             if (!_members.TryGetValue(connectionId, out var member))
                 return null;
 
-            if (member.Area.Floor.Merchant?.Offers.FirstOrDefault(offer => offer.Id == offerId) is not { } found)
+            if (member.Area.Floor.OffersFor(member.Hero.Id).FirstOrDefault(offer => offer.Id == offerId) is not { } found)
                 return new StatsPreviewResponse(EquipResult.ItemNotFound, 0, 0, 0, 0, 0, 0, 0, null);
 
             return Room.ToResponse(member.Hero.Player.PreviewItem(found.Item, hand, VaultContent.Instance));

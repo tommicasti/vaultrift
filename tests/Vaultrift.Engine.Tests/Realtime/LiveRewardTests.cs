@@ -60,6 +60,35 @@ public sealed class LiveRewardTests
     }
 
     [Fact]
+    public void AlliesNearbyShareTheExperienceButNotTheCoins()
+    {
+        var (floor, hero, _) = Setup();
+        var ally = floor.AddHero(2, "Elisa", "mage", new Stats(maxHealth: 30, attack: 1, defense: 0, critical: 0));
+
+        floor.SetInput(1, HeroInput.Of(1, 0, true));
+        var events = floor.Step();
+
+        var shared = Assert.Single(events.OfType<HeroRewarded>(), reward => reward.HeroId == 2);
+        Assert.Equal(0, shared.Coins);
+        Assert.Equal(hero.Player.Experience, ally.Player.Experience);
+        Assert.Equal(0, ally.Player.Coins);
+    }
+
+    [Fact]
+    public void AnAllyWhoIsAwayGetsNoExperience()
+    {
+        var (floor, _, _) = Setup();
+        var ally = floor.AddHero(2, "Elisa", "mage", new Stats(maxHealth: 30, attack: 1, defense: 0, critical: 0));
+        floor.SetAway(2, true);
+
+        floor.SetInput(1, HeroInput.Of(1, 0, true));
+        var events = floor.Step();
+
+        Assert.DoesNotContain(events.OfType<HeroRewarded>(), reward => reward.HeroId == 2);
+        Assert.Equal(0, ally.Player.Experience);
+    }
+
+    [Fact]
     public void LootFallsWhereTheMonsterDied()
     {
         var (floor, _, _) = Setup(new FixedLoot(new ItemInstance(TestItems.Sword)));

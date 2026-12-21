@@ -8,13 +8,14 @@ interface SceneLabelProps {
   center?: boolean
   zIndexRange?: [number, number]
   className?: string
+  drop?: number
   children: ReactNode
 }
 
 const world = new Vector3()
 const view = new Vector3()
 
-export function SceneLabel({ position, center = false, zIndexRange = [20, 0], className, children }: SceneLabelProps) {
+export function SceneLabel({ position, center = false, zIndexRange = [20, 0], className, drop = 0, children }: SceneLabelProps) {
   const group = useRef<Group>(null)
   const element = useRef<HTMLDivElement | null>(null)
   const root = useRef<Root | null>(null)
@@ -66,7 +67,8 @@ export function SceneLabel({ position, center = false, zIndexRange = [20, 0], cl
 
     world.project(camera)
     const x = Math.round(((world.x + 1) * size.width) / 2)
-    const y = Math.round(((1 - world.y) * size.height) / 2)
+    const unit = drop > 0 && camera instanceof PerspectiveCamera ? size.height / ((2 * Math.tan((camera.fov * Math.PI) / 360) * -view.z) / camera.zoom) : 0
+    const y = Math.round(((1 - world.y) * size.height) / 2 + drop * unit)
     const [far, near] = zIndexRange
     const depth = camera instanceof PerspectiveCamera ? (-view.z - camera.near) / (camera.far - camera.near) : 0
     const zIndex = Math.round(far + (near - far) * Math.min(Math.max(depth, 0), 1))

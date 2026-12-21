@@ -417,6 +417,8 @@ public sealed partial class LiveFloor
             events.Add(new HeroManaSiphoned(slayer.Id, siphoned));
         }
 
+        ShareExperience(slayer, monster, events);
+
         if (_loot is null)
             return;
 
@@ -431,6 +433,22 @@ public sealed partial class LiveFloor
             _items.Add(dropped);
             ItemsVersion++;
             events.Add(new LootDropped(dropped.Id, monster.Id));
+        }
+    }
+
+    private void ShareExperience(LiveHero slayer, LiveMonster monster, List<LiveEvent> events)
+    {
+        foreach (var ally in _heroes)
+        {
+            if (ally == slayer || ally.IsDead || ally.IsAway || ally.Position.DistanceTo(monster.Position) > LiveRules.SharedExperienceRadius)
+                continue;
+
+            var player = ally.Player;
+            var experience = Progression.ExperienceFor(monster.Source, player.EffectAmount(EffectKind.Wisdom), player.Level);
+            var levelBefore = player.Level;
+            player.GainExperience(experience);
+            ally.Touch();
+            events.Add(new HeroRewarded(ally.Id, monster.Id, 0, experience, player.Level - levelBefore));
         }
     }
 

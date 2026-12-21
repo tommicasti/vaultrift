@@ -125,16 +125,25 @@
   overflow: hidden;
 }
 
-.scene3d-label.boss .scene3d-health {
+.scene3d-health.foot {
+  display: block;
+}
+
+.scene3d-health.foot.boss {
   width: 80px;
   height: 7px;
+}
+
+.scene3d-health.ally {
+  display: block;
+  width: 56px;
 }
 
 .scene3d-health span {
   display: block;
   transition: width 250ms ease var(--hit-delay, 380ms);
   height: 100%;
-  background: var(--weakness, linear-gradient(#ff6a5a, #c8281e));
+  background: var(--weakness, linear-gradient(#7be07a, #2f9e3a));
 }
 
 .scene3d-popup {

@@ -36,6 +36,7 @@ public static class LiveRules
     public const double WinterHeartFactor = 0.5;
     public const double BannerFactor = 0.85;
     public const double BannerRadius = 6;
+    public const double SharedExperienceRadius = 10;
     public const double ChilledFactor = 0.85;
     public const double WadingFactor = 0.65;
     public const double SwimFactor = 0.45;

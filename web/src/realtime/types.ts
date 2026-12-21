@@ -354,6 +354,7 @@ export interface LiveHero {
   fury: boolean
   away: boolean
   look?: string | null
+  level?: number
 }
 
 export type AttackStyle = 'Strike' | 'Stab' | 'Sweep' | 'Thrust' | 'Shoot' | 'Cast'

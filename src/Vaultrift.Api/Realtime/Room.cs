@@ -373,7 +373,7 @@ public sealed class Room : ILiveRoom
             if (!_members.TryGetValue(connectionId, out var member))
                 return null;
 
-            if (_floor.Merchant?.Offers.FirstOrDefault(offer => offer.Id == offerId) is not { } found)
+            if (_floor.OffersFor(member.Hero.Id).FirstOrDefault(offer => offer.Id == offerId) is not { } found)
                 return new StatsPreviewResponse(EquipResult.ItemNotFound, 0, 0, 0, 0, 0, 0, 0, null);
 
             return ToResponse(member.Hero.Player.PreviewItem(found.Item, hand, VaultContent.Instance));

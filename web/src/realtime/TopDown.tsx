@@ -278,7 +278,8 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
         context.fillStyle = monster.frozen ? 'rgba(150, 220, 255, 0.35)' : 'rgba(255, 120, 40, 0.3)'
         context.fillRect(screenX(spot.x), screenY(spot.y), size, size)
       }
-      if (monster.health < monster.maxHealth) bar(context, screenX(spot.x), screenY(spot.y) - 4, size, monster.health / Math.max(1, monster.maxHealth), '#e04848')
+      const drawn = size * scale
+      bar(context, screenX(spot.x) + (size - drawn) / 2, screenY(spot.y) + (size + drawn) / 2 + 1, drawn, monster.health / Math.max(1, monster.maxHealth), '#4ad06a')
     }
 
     for (const projectile of props.projectiles) {
@@ -337,7 +338,7 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
     drawSprite(context, sprite.sheet, sprite.index, left, top, size)
     context.globalAlpha = 1
     bar(context, left, top - 4, size, hero.health / Math.max(1, hero.maxHealth), '#4ad06a')
-    if (hero.id !== heroId) label(context, hero.away ? `${hero.name} · reconnecting` : hero.name, left + size / 2, top - 8)
+    if (hero.id !== heroId) label(context, `${hero.away ? `${hero.name} · reconnecting` : hero.name}${hero.level !== undefined ? ` Lv${hero.level}` : ''}`, left + size / 2, top - 8)
   }
 
   if (mode === 'play' && me) {

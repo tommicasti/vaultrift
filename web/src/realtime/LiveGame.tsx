@@ -494,7 +494,11 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
                 until: now + popupMs,
               })
             if (event.levels) {
-              notes.push(`Level up! You reached a new level and gained stat points.`)
+              notes.push(
+                event.heroId === welcome.heroId
+                  ? 'Level up! You reached a new level and gained stat points.'
+                  : `${hero?.name ?? 'A hero'} levelled up!`
+              )
               if (hero)
                 fresh.push({
                   key: ++cueId.current,
@@ -1986,12 +1990,21 @@ export function LiveGame({ mode, heroId, onExit }: LiveGameProps) {
             <span>Solo world</span>
           )}
           <ul>
-            {party.map(member => (
-              <li key={member.heroId} className={member.heroId === welcome.heroId ? 'me' : undefined}>
-                {member.name}
-                {member.isHost ? ' ★' : ''}
-              </li>
-            ))}
+            {party.map(member => {
+              const seen = heroes.find(hero => hero.id === member.heroId)
+              return (
+                <li key={member.heroId} className={member.heroId === welcome.heroId ? 'me' : undefined}>
+                  {member.name}
+                  {member.isHost ? ' ★' : ''}
+                  {seen?.level !== undefined && <small> Lv{seen.level}</small>}
+                  {seen && member.heroId !== welcome.heroId && (
+                    <span className="live-party-health" title={`${seen.health}/${seen.maxHealth}`}>
+                      <span style={{ width: `${seen.dead ? 0 : Math.max(0, (seen.health / Math.max(1, seen.maxHealth)) * 100)}%` }} />
+                    </span>
+                  )}
+                </li>
+              )
+            })}
           </ul>
           <div className="live-tools">
             <button type="button" title="Map (M)" onClick={() => setMapOpen(open => !open)}>

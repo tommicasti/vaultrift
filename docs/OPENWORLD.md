@@ -588,3 +588,14 @@ Per misurare gli scatti sul PC di chi gioca, non solo qui con la grafica emulata
 Come leggerlo: `+shaders` maggiore di 0 indica una compilazione al volo; `+geometries`/`+textures` indica un caricamento nella scheda video; `long-task` alto con il resto a zero indica JavaScript (React, calcoli); tutto a zero e `ms` alto indica la scheda video o il sistema (driver, altri programmi, garbage collector).
 
 Test: `hitchLog.test.ts`.
+
+## Co-op: mercante, esperienza e alleati
+
+| Cosa | Dove | Come funziona |
+|---|---|---|
+| Mercante personale | `Merchant.OffersFor` · `SoldTo` · `LiveFloor.Buy` | Ogni giocatore ha prezzi e scorte suoi. Comprare un oggetto lo toglie solo dalla propria lista; le offerte illimitate (pozioni, lanterna) rincarano del 25% solo per chi le compra. Il registro è per sessione (`LiveHero.Owner`), quindi uscire e rientrare nella zona non azzera i rincari. La partita a turni in solitaria usa ancora `Sold`, invariato |
+| Esperienza condivisa | `LiveFloor.ShareExperience` · `LiveRules.SharedExperienceRadius` | Chi uccide prende monete ed esperienza. Ogni alleato vivo, presente (non `IsAway`) ed entro 10 caselle dal mostro prende l'esperienza intera, calcolata sul proprio livello e sulla propria saggezza; le monete no. Il client riceve un `HeroRewarded` per alleato |
+| Barra vita dei mostri | `LiveScene` (`scene3d-health foot`) · `TopDown` | Barra verde sotto ogni mostro, sotto l'anello di rarità. In 3D `SceneLabel` accetta `drop`: sposta l'etichetta in basso di tanti pixel quanti ne misura quella distanza nel mondo alla profondità del mostro, così resta sotto i piedi a ogni zoom. In 2D la barra è sotto lo sprite e sempre visibile |
+| Alleati | `LiveHeroView.Level` · `LiveScene` · `LiveGame` (`live-party`) | Sopra ogni alleato: nome, livello e barra vita verde. Nel riquadro del gruppo: livello e vita di chi è in vista. Il messaggio di livello di un alleato dice il suo nome, non "You" |
+
+Test: `LiveFixtureTests.EachHeroHasHisOwnPricesAndStock`, `LiveRewardTests.AlliesNearbyShareTheExperienceButNotTheCoins`, `LiveRewardTests.AnAllyWhoIsAwayGetsNoExperience`.

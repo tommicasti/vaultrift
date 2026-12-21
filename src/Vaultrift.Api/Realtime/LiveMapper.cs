@@ -125,7 +125,7 @@ public static class LiveMapper
                     merchant.Position.X,
                     merchant.Position.Y,
                     floor.IsAtMerchant(hero.Id),
-                    merchant.Offers.Select(offer => new OfferResponse(offer.Id, GameMapper.ToItemResponse(offer.Item), offer.Price, offer.Kind)).ToList(),
+                    floor.OffersFor(hero.Id).Select(offer => new OfferResponse(offer.Id, GameMapper.ToItemResponse(offer.Item), offer.Price, offer.Kind)).ToList(),
                     player.Inventory.CanExpand ? Merchant.UpgradePrice(player.Inventory) : null,
                     Inventory.ExpansionSize)
                 : null,
@@ -180,7 +180,8 @@ public static class LiveMapper
             hero.Player.BulwarkTurns > 0,
             hero.Player.FuryTurns > 0,
             hero.IsAway,
-            hero.Look);
+            hero.Look,
+            hero.Player.Level);
     }
 
     private static LiveProjectileView ToView(LiveProjectile projectile) =>

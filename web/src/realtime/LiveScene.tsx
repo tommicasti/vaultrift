@@ -718,7 +718,17 @@ function HeroActor({ hero, label, mainHand, gear, cue, impact, aura, track }: He
       )}
       {label && (
         <SceneLabel position={[0, 5.2, 0]} center zIndexRange={[20, 0]}>
-          <div className="live-name">{label}</div>
+          <div className="live-ally">
+            <div className="live-name">
+              {label}
+              {hero.level !== undefined && <small> Lv{hero.level}</small>}
+            </div>
+            {!hero.dead && (
+              <span className="scene3d-health ally" title={`${hero.health}/${hero.maxHealth}`}>
+                <span style={{ width: `${Math.max(0, (hero.health / Math.max(1, hero.maxHealth)) * 100)}%` }} />
+              </span>
+            )}
+          </div>
         </SceneLabel>
       )}
     </Actor>
@@ -791,10 +801,14 @@ function MonsterActor({ monster, cue, impact, strikeReach, dying, met, track }: 
               {monster.burning && <ElementIcon element="Fire" className="scene3d-mark" />}
               {monster.frozen && <ElementIcon element="Ice" className="scene3d-mark" />}
             </span>
-            <span className="scene3d-health">
-              <span style={{ width: `${Math.max(0, (monster.health / monster.maxHealth) * 100)}%` }} />
-            </span>
           </div>
+        </SceneLabel>
+      )}
+      {!dying && (!monster.isBoss || met) && (
+        <SceneLabel position={[0, 0, 0]} center drop={size + 0.4} zIndexRange={[19, 0]} className="scene3d-label-anchor">
+          <span className={`scene3d-health foot${monster.isBoss ? ' boss' : ''}`}>
+            <span style={{ width: `${Math.max(0, (monster.health / Math.max(1, monster.maxHealth)) * 100)}%` }} />
+          </span>
         </SceneLabel>
       )}
     </Actor>

@@ -93,7 +93,27 @@ public sealed class LiveFixtureTests
 
         Assert.Contains(bought.Events, e => e is ItemBought);
         Assert.Contains(hero.Player.Inventory.Entries, entry => entry.Item.Definition == TestItems.Ring);
-        Assert.Empty(floor.Merchant!.Offers);
+        Assert.Empty(floor.OffersFor(1));
+    }
+
+    [Fact]
+    public void EachHeroHasHisOwnPricesAndStock()
+    {
+        var floor = Floor();
+        floor.AddHero(1, ArmedPlayer(coins: 5000));
+        floor.AddHero(2, ArmedPlayer(coins: 5000));
+        floor.PlaceMerchant(new Merchant(new Position(3, 2),
+            [new StockItem(new ItemInstance(TestItems.Ring)), new StockItem(new ItemInstance(TestItems.Ring), OfferKind.Unlimited)], 4));
+        Run(floor, 1, 1, 0, 0.3);
+        var basePrice = floor.OffersFor(1).Single(offer => offer.Id == 2).Price;
+
+        Assert.Contains(floor.Buy(1, 1).Events, e => e is ItemBought);
+        Assert.Contains(floor.Buy(1, 2).Events, e => e is ItemBought);
+
+        Assert.DoesNotContain(floor.OffersFor(1), offer => offer.Id == 1);
+        Assert.Equal(Merchant.Restocked(basePrice), floor.OffersFor(1).Single(offer => offer.Id == 2).Price);
+        Assert.Contains(floor.OffersFor(2), offer => offer.Id == 1);
+        Assert.Equal(basePrice, floor.OffersFor(2).Single(offer => offer.Id == 2).Price);
     }
 
     [Fact]
