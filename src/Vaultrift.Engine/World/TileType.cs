@@ -12,5 +12,8 @@ public enum TileType
     CurrentUp,
     CurrentDown,
     CurrentLeft,
-    CurrentRight
+    CurrentRight,
+    Veil,
+    Structure,
+    Door
 }

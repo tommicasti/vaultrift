@@ -5,7 +5,8 @@ namespace Vaultrift.Engine.Realtime;
 public enum ProjectileKind
 {
     Arrow,
-    Spell
+    Spell,
+    Bolt
 }
 
 public sealed class LiveProjectile
@@ -36,7 +37,7 @@ public sealed class LiveProjectile
 
     public double Speed { get; }
 
-    public Element? Element => Spell?.Element ?? Weapon?.Element;
+    public Element? Element => Spell?.Element ?? Weapon?.Element ?? Shooter?.Kind.AttackElement;
 
     internal double RangeLeft { get; set; }
 
@@ -55,6 +56,8 @@ public sealed class LiveProjectile
     internal int PierceCount { get; set; }
 
     internal HashSet<int> Struck { get; } = [];
+
+    internal LiveMonster? Shooter { get; init; }
 
     public int PowerPercent { get; init; } = 100;
 

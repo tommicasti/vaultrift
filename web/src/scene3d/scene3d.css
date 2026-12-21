@@ -125,16 +125,25 @@
   overflow: hidden;
 }
 
-.scene3d-label.boss .scene3d-health {
+.scene3d-health.foot {
+  display: block;
+}
+
+.scene3d-health.foot.boss {
   width: 80px;
   height: 7px;
+}
+
+.scene3d-health.ally {
+  display: block;
+  width: 56px;
 }
 
 .scene3d-health span {
   display: block;
   transition: width 250ms ease var(--hit-delay, 380ms);
   height: 100%;
-  background: var(--weakness, linear-gradient(#ff6a5a, #c8281e));
+  background: var(--weakness, linear-gradient(#7be07a, #2f9e3a));
 }
 
 .scene3d-popup {
@@ -278,4 +287,27 @@
   font-size: 0.8rem;
   white-space: nowrap;
   pointer-events: none;
+}
+
+.scene3d-floor-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgb(20 16 30 / 55%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  animation: scene3d-floor-bob 1.6s ease-in-out infinite;
+}
+
+.scene3d-floor-icon .item-icon {
+  width: 24px;
+  height: 24px;
+}
+
+@keyframes scene3d-floor-bob {
+  50% {
+    transform: translateY(-3px);
+  }
 }

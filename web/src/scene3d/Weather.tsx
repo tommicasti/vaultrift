@@ -66,9 +66,10 @@ interface WeatherProps {
   x: number
   y: number
   lit: (x: number, y: number) => boolean
+  biomeAt?: (x: number, y: number) => string
 }
 
-export function Weather({ biome, x, y, lit }: WeatherProps) {
+export function Weather({ biome, x, y, lit, biomeAt }: WeatherProps) {
   const style = weather[biome ?? ''] ?? weather.crypt
   const points = useRef<Points>(null)
 
@@ -122,7 +123,10 @@ export function Weather({ biome, x, y, lit }: WeatherProps) {
       const fallen = wrap(seedY - time * style.fall, height) + height / 2
       const px = wrap(seedX + time * style.drift + Math.sin(time * 0.8 + phase) * style.sway - centerX, span) + centerX
       const pz = wrap(seedZ + Math.cos(time * 0.6 + phase) * style.sway * 0.5 - centerZ, span) + centerZ
-      attribute.setXYZ(index, px, lit(Math.round(px / cell), Math.round(pz / cell)) ? fallen : -50, pz)
+      const tileX = Math.round(px / cell)
+      const tileZ = Math.round(pz / cell)
+      const here = !biomeAt || biomeAt(tileX, tileZ) === biome
+      attribute.setXYZ(index, px, here && lit(tileX, tileZ) ? fallen : -50, pz)
     }
     attribute.needsUpdate = true
   })

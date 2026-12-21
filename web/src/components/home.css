@@ -298,6 +298,113 @@
   color: #ffe2b0;
 }
 
+.home-look {
+  left: auto;
+  width: min(24rem, 100%);
+  background: linear-gradient(90deg, rgb(10 8 12 / 0%), rgb(10 8 12 / 86%) 12%);
+  backdrop-filter: none;
+}
+
+.home-look .label {
+  margin: 0 0 0.75rem;
+  color: #d8ccb8;
+}
+
+.look-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding: 0.85rem;
+  border-radius: 10px;
+  background: rgb(24 20 28 / 88%);
+  color: var(--home-ink);
+}
+
+.look-row {
+  display: grid;
+  grid-template-columns: 6.5rem 1fr;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.look-label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #ffe2b0;
+}
+
+.look-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.look-swatch {
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 25%);
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.look-swatch.active {
+  border-color: #ffd27a;
+  box-shadow: 0 0 0 2px rgb(255 210 122 / 45%);
+  transform: scale(1.1);
+}
+
+.look-stepper {
+  display: grid;
+  grid-template-columns: 2rem 1fr 2rem;
+  align-items: center;
+  text-align: center;
+  font-weight: 600;
+}
+
+.look-stepper button {
+  padding: 0.2rem 0;
+}
+
+.look-random {
+  margin-top: 0.25rem;
+}
+
+.home-look-next {
+  width: 100%;
+  margin-top: 0.9rem;
+}
+
+.home-create .hero-name-field input {
+  color: var(--home-ink);
+  background: rgb(24 20 28 / 92%);
+  border-color: rgb(255 226 176 / 35%);
+}
+
+.home-create .class-card {
+  min-width: 0;
+}
+
+.class-portrait-stage {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  height: 11rem;
+  margin: -0.25rem 0 0.25rem;
+  border-radius: 8px;
+  background: radial-gradient(circle at 50% 70%, rgb(255 190 110 / 22%), transparent 65%);
+}
+
+.class-portrait-stage .class-portrait-3d {
+  position: absolute !important;
+  inset: 0;
+}
+
+.class-portrait-stage .class-portrait {
+  margin: 2.5rem auto 0;
+}
+
 .home-create .class-card {
   background: rgb(24 20 28 / 92%);
   color: var(--home-ink);
@@ -427,6 +534,12 @@
 
   .home-create {
     padding: 1rem 0.75rem 2rem;
+  }
+
+  .home-look {
+    top: 42%;
+    width: 100%;
+    background: rgb(10 8 12 / 88%);
   }
 
   .home .difficulty-picker {
@@ -727,4 +840,21 @@
   background: transparent;
   color: var(--home-ink);
   padding: 0.35rem 0.9rem;
+}
+
+.home-overworld {
+  margin-top: 8px;
+  background: linear-gradient(135deg, #2f5a2a, #6a4a2a);
+}
+
+.overworld-badge {
+  background: #3f6a2c;
+  color: #f2ead8;
+}
+
+.overworld-seed {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 10px 0;
 }

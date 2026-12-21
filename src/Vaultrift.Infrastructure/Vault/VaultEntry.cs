@@ -4,7 +4,8 @@ public enum VaultKind
 {
     Hero,
     World,
-    Deposit
+    Deposit,
+    Overworld
 }
 
 public sealed record VaultEntry(Guid Id, Guid AccountId, VaultKind Kind, string Data, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);

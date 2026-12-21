@@ -23,7 +23,7 @@ export interface SpriteRef {
 export const sheets = {
   dungeon: { src: tinyDungeonSheet, columns: 12, rows: 11 },
   town: { src: tinyTownSheet, columns: 12, rows: 11 },
-  items: { src: vaultriftItemsSheet, columns: 8, rows: 15 },
+  items: { src: vaultriftItemsSheet, columns: 8, rows: 19 },
   world: { src: vaultriftWorldSheet, columns: 8, rows: 1 },
   heroes: { src: vaultriftHeroesSheet, columns: 8, rows: 1 },
   vault: { src: vaultriftDungeonSheet, columns: 8, rows: 5 },

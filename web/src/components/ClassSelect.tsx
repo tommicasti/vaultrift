@@ -1,10 +1,12 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { getClasses } from '../api/gamesApi'
 import type { ClassInfo } from '../api/types'
 import { abilityDescriptions, abilityNames, describeModifier } from '../game/items'
 import { randomHeroName } from '../game/heroNames'
 import { classSprite } from '../game/sprites'
 import { Sprite } from './Sprite'
+
+const ClassPortrait3D = lazy(() => import('../scene3d/ClassPortrait3D'))
 
 const maxNameLength = 16
 const nameStorageKey = 'vaultrift.heroName'
@@ -28,9 +30,20 @@ interface ClassSelectProps {
   disabled: boolean
   onChoose: (classId: string, name: string) => void
   onPreview?: (classId: string) => void
+  look?: string | null
 }
 
-export function ClassSelect({ disabled, onChoose, onPreview }: ClassSelectProps) {
+function hasWebGl(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && !navigator.userAgent.includes('jsdom') && !!document.createElement('canvas').getContext('webgl2')
+  } catch {
+    return false
+  }
+}
+
+export function ClassSelect({ disabled, onChoose, onPreview, look }: ClassSelectProps) {
+  const [webgl] = useState(hasWebGl)
+  const [hovered, setHovered] = useState<string | null>(null)
   const [classes, setClasses] = useState<ClassInfo[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [name, setName] = useState(loadSavedName)
@@ -82,10 +95,22 @@ export function ClassSelect({ disabled, onChoose, onPreview }: ClassSelectProps)
             <article
               key={heroClass.id}
               className="class-card"
-              onPointerEnter={() => onPreview?.(heroClass.id)}
+              onPointerEnter={() => {
+                setHovered(heroClass.id)
+                onPreview?.(heroClass.id)
+              }}
+              onPointerLeave={() => setHovered(null)}
               onFocus={() => onPreview?.(heroClass.id)}
             >
-              <Sprite sheet={portrait.sheet} index={portrait.index} className="class-portrait" label={heroClass.name} />
+              {webgl ? (
+                <div className="class-portrait-stage" role="img" aria-label={heroClass.name}>
+                  <Suspense fallback={<Sprite sheet={portrait.sheet} index={portrait.index} className="class-portrait" />}>
+                    <ClassPortrait3D classId={heroClass.id} look={look} active={hovered === heroClass.id} />
+                  </Suspense>
+                </div>
+              ) : (
+                <Sprite sheet={portrait.sheet} index={portrait.index} className="class-portrait" label={heroClass.name} />
+              )}
               <h2>{heroClass.name}</h2>
               <p className="label">{heroClass.description}</p>
               <dl className="combat-stats">

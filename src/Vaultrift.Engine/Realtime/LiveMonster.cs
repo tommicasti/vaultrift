@@ -57,7 +57,21 @@ public sealed class LiveMonster
 
     public int PhaseNumber => Phase is { } phase ? Kind.Phases.ToList().IndexOf(phase) + 1 : 0;
 
-    public Speed Speed => Phase?.Speed ?? Kind.Speed;
+    public Speed Speed => IsEnraged && (Phase?.Speed ?? Kind.Speed) < Speed.Fast ? (Phase?.Speed ?? Kind.Speed) + 1 : Phase?.Speed ?? Kind.Speed;
+
+    public bool IsEnraged { get; internal set; }
+
+    public BossMove? PendingMove { get; internal set; }
+
+    internal double MoveLandsAt { get; set; }
+
+    internal Vector MoveFrom { get; set; }
+
+    internal Vector MoveTo { get; set; }
+
+    internal double NextMoveAt { get; set; } = double.NegativeInfinity;
+
+    internal int MovesMade { get; set; }
 
     public BossPower Power => Phase?.Power ?? Kind.Power;
 
@@ -105,6 +119,20 @@ public sealed class LiveMonster
 
     internal Vector Heading { get; set; } = Vector.Zero;
 
+    internal MonsterTactic Tactic { get; set; }
+
+    internal double NextDecisionAt { get; set; } = double.NegativeInfinity;
+
+    internal double RetreatUntil { get; set; } = double.NegativeInfinity;
+
+    internal double RetreatReadyAt { get; set; } = double.NegativeInfinity;
+
+    internal double? SearchUntil { get; set; }
+
+    internal double? FlankingSince { get; set; }
+
+    internal Vector LastSeenAt { get; set; }
+
     internal void TakeDamage(int amount) => Health = Math.Max(0, Health - amount);
 
     internal void Reset()
@@ -122,6 +150,9 @@ public sealed class LiveMonster
         StaggeredUntil = double.NegativeInfinity;
         MarkedUntil = double.NegativeInfinity;
         VenomStacks = 0;
+        IsEnraged = false;
+        PendingMove = null;
+        NextMoveAt = double.NegativeInfinity;
     }
 
     internal void Rescale(double scale)

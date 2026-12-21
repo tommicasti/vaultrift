@@ -395,15 +395,27 @@ public sealed class LiveFloorTests
     }
 
     [Fact]
-    public void ASprintingHeroCannotAttack()
+    public void ASprintingHeroAttacksAndSlowsToAWalkWhileSwinging()
     {
+        var walking = Floor(OpenRoom);
+        var walker = walking.AddHero(1, "Casti", "knight", HeroStats);
+        walking.SetInput(1, HeroInput.Of(1, 0, false));
+        Run(walking, 1);
+
         var floor = Floor(OpenRoom);
-        floor.AddHero(1, "Casti", "knight", HeroStats);
+        var hero = floor.AddHero(1, "Casti", "knight", HeroStats);
         floor.SetInput(1, HeroInput.Of(1, 0, true, sprint: true));
 
         var events = Run(floor, 1);
 
-        Assert.DoesNotContain(events, e => e is HeroSwung);
+        Assert.Contains(events, e => e is HeroSwung);
+        Assert.Equal(walker.Position.X, hero.Position.X, 2);
+        Assert.False(hero.IsSprinting);
+
+        floor.SetInput(1, HeroInput.Of(1, 0, false, sprint: true));
+        floor.Step();
+
+        Assert.True(hero.IsSprinting);
     }
 
     [Fact]

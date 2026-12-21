@@ -1,4 +1,24 @@
-const solid = new Set(['#', 'o', 'C'])
+const solid = new Set(['#', 'o', 'C', 'F', 'B'])
+const trunkRadius = 0.18
+const wadingFactor = 0.65
+const swimFactor = 0.45
+
+export function isDeepWater(map: readonly string[], x: number, y: number): boolean {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (tileAt(map, x + dx, y + dy) !== '~') return false
+  return true
+}
+let roundObstacles = false
+let beyond: ((x: number, y: number) => string | undefined) | null = null
+
+export function setOutdoorRules(outdoor: boolean, around: ((x: number, y: number) => string | undefined) | null = null) {
+  roundObstacles = outdoor
+  beyond = outdoor ? around : null
+}
+
+export function tileAt(map: readonly string[], x: number, y: number): string | undefined {
+  if (y >= 0 && y < map.length && x >= 0 && x < map[y].length) return map[y][x]
+  return beyond?.(x, y)
+}
 const snapDistance = 1.5
 const deadZone = 0.04
 const reconcileShare = 0.35
@@ -11,8 +31,8 @@ export interface Point {
 }
 
 export function isSolid(map: readonly string[], x: number, y: number): boolean {
-  if (y < 0 || y >= map.length || x < 0 || x >= map[y].length) return true
-  return solid.has(map[y][x])
+  const tile = tileAt(map, x, y)
+  return tile === undefined || solid.has(tile)
 }
 
 function overlaps(cx: number, cy: number, radius: number, tx: number, ty: number) {
@@ -30,7 +50,12 @@ export function hitsWall(map: readonly string[], cx: number, cy: number, radius:
   const toY = Math.floor(cy + radius + 0.5)
   for (let y = fromY; y <= toY; y++) {
     for (let x = fromX; x <= toX; x++) {
-      if (isSolid(map, x, y) && overlaps(cx, cy, radius, x, y)) return true
+      if (!isSolid(map, x, y)) continue
+      if (roundObstacles && tileAt(map, x, y) === 'o') {
+        if (Math.hypot(cx - x, cy - y) < radius + trunkRadius) return true
+        continue
+      }
+      if (overlaps(cx, cy, radius, x, y)) return true
     }
   }
   return false
@@ -56,7 +81,40 @@ export function slide(map: readonly string[], from: Point, dx: number, dy: numbe
   else if (roundsCorners && dx !== 0 && dy === 0) position = roundCorner(map, position, Math.sign(dx), 0, Math.abs(dx), blocked)
   if (dy !== 0 && !blocked(position.x, position.y + dy)) position = { x: position.x, y: position.y + dy }
   else if (roundsCorners && dy !== 0 && dx === 0) position = roundCorner(map, position, 0, Math.sign(dy), Math.abs(dy), blocked)
+  const length = Math.hypot(dx, dy)
+  if (roundsCorners && roundObstacles && Math.hypot(position.x - from.x, position.y - from.y) < length * 0.3) position = skirtTrunk(map, from, dx, dy, radius, blocked) ?? position
   return position
+}
+
+function skirtTrunk(map: readonly string[], from: Point, dx: number, dy: number, radius: number, blocked: (x: number, y: number) => boolean): Point | null {
+  const aheadX = from.x + dx
+  const aheadY = from.y + dy
+  const tileX = Math.floor(aheadX + 0.5)
+  const tileY = Math.floor(aheadY + 0.5)
+  let trunk: Point | null = null
+  let nearest = Infinity
+  for (let y = tileY - 1; y <= tileY + 1; y++)
+    for (let x = tileX - 1; x <= tileX + 1; x++) {
+      if (tileAt(map, x, y) !== 'o') continue
+      const distance = Math.hypot(aheadX - x, aheadY - y)
+      if (distance >= radius + trunkRadius || distance >= nearest) continue
+      nearest = distance
+      trunk = { x, y }
+    }
+  if (!trunk) return null
+  const awayX = from.x - trunk.x
+  const awayY = from.y - trunk.y
+  const away = Math.hypot(awayX, awayY)
+  if (away < 1e-6) return null
+  let tangentX = -awayY / away
+  let tangentY = awayX / away
+  if (tangentX * dx + tangentY * dy < 0) {
+    tangentX = -tangentX
+    tangentY = -tangentY
+  }
+  const length = Math.hypot(dx, dy)
+  const skirt = { x: from.x + tangentX * length, y: from.y + tangentY * length }
+  return blocked(skirt.x, skirt.y) ? null : skirt
 }
 
 function roundCorner(map: readonly string[], position: Point, dx: number, dy: number, distance: number, blocked: (x: number, y: number) => boolean): Point {
@@ -116,12 +174,23 @@ export class Predictor {
     this.history = []
   }
 
+  shift(dx: number, dy: number) {
+    this.x += dx
+    this.y += dy
+    this.logicalX += dx
+    this.logicalY += dy
+    this.history = this.history.map(sample => ({ ...sample, x: sample.x + dx, y: sample.y + dy }))
+  }
+
   advance(map: readonly string[], motion: Motion, seconds: number, now: number) {
     if (!this.ready) return
     let position: Point = { x: this.logicalX, y: this.logicalY }
     const { move } = motion
     if (move.x !== 0 || move.y !== 0) {
-      const scale = (motion.speed * seconds) / Math.max(1, Math.hypot(move.x, move.y))
+      const tileX = Math.floor(position.x + 0.5)
+      const tileY = Math.floor(position.y + 0.5)
+      const wading = !roundObstacles || map[tileY]?.[tileX] !== '~' ? 1 : isDeepWater(map, tileX, tileY) ? swimFactor : wadingFactor
+      const scale = (motion.speed * wading * seconds) / Math.max(1, Math.hypot(move.x, move.y))
       position = slide(map, position, move.x * scale, move.y * scale, motion.radius, motion.solids, true)
     }
     const flow = currentAt(map, position.x, position.y)

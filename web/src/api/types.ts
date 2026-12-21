@@ -30,12 +30,19 @@ export type ItemCategory =
   | 'Cloak'
   | 'ClassMod'
   | 'Necklace'
+  | 'Lantern'
   | 'Potion'
   | 'Staff'
   | 'Scroll'
   | 'Rune'
+  | 'Offering'
+  | 'Relic'
+  | 'Trophy'
+  | 'Resource'
+  | 'Tool'
+  | 'Food'
 
-export type EquipmentSlot = 'MainHand' | 'OffHand' | 'Head' | 'Body' | 'Feet' | 'Ring1' | 'Ring2' | 'Cloak' | 'ClassMod' | 'Neck'
+export type EquipmentSlot = 'MainHand' | 'OffHand' | 'Head' | 'Body' | 'Feet' | 'Ring1' | 'Ring2' | 'Cloak' | 'ClassMod' | 'Neck' | 'Belt'
 
 export type StatType = 'Attack' | 'Defense' | 'Evasion' | 'Critical' | 'Block' | 'Mana' | 'AttackSpeed'
 
@@ -64,6 +71,8 @@ export type EffectKind =
   | 'Phantom'
   | 'ManaSiphon'
   | 'SpellMastery'
+  | 'Light'
+  | 'SpiritSight'
 
 export type ClassAbility = 'Bulwark' | 'Fury' | 'PowerShot' | 'Invisibility' | 'Overload'
 

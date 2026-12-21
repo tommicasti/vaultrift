@@ -44,7 +44,7 @@ public sealed class FlowField
             {
                 var neighbour = new Position(current.X + offset.X, current.Y + offset.Y);
 
-                if (!map.IsWalkable(neighbour) || distance[neighbour.Y, neighbour.X] != Unreachable)
+                if (!map.IsWalkable(neighbour) || map.IsDoor(neighbour) || distance[neighbour.Y, neighbour.X] != Unreachable)
                     continue;
 
                 distance[neighbour.Y, neighbour.X] = next;

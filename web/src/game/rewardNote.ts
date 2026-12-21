@@ -1,4 +1,6 @@
 export function rewardNote(kind: string | undefined, itemName: string, stashed: boolean): string {
+  if (kind === 'Trophy') return stashed ? `You take the ${itemName}: your backpack is full, so it waits in the deposit.` : `You take the ${itemName}.`
+  if (kind === 'Relic') return stashed ? `You claim the ${itemName}: your backpack is full, so it waits in the deposit.` : `You claim the ${itemName}.`
   if (kind === 'Reforged')
     return stashed
       ? `The Custode's fire reforges the dragon weapon in your deposit: it is now ${itemName}.`

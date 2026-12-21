@@ -10,5 +10,6 @@ public enum EquipmentKind
     Ring,
     Cloak,
     ClassMod,
-    Necklace
+    Necklace,
+    Lantern
 }

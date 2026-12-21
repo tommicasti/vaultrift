@@ -75,3 +75,9 @@ export function joystickVector(dx: number, dy: number, radius: number): { x: num
   const offsetY = (dy / distance) * clamped
   return { x: offsetX / radius, y: offsetY / radius, offsetX, offsetY }
 }
+
+export const defaultOrbit = { yaw: Math.PI, pitch: Math.atan2(6.4, 14.5) }
+export const orbitYawPerPixel = 0.006
+export const orbitPitchPerPixel = 0.004
+export const minOrbitPitch = 0.12
+export const maxOrbitPitch = 1.2

@@ -56,6 +56,27 @@ describe('weaponModel', () => {
     expect(weaponModel(weapon('Axe', 'Common', { twoHanded: true, isTwin: true }))).toBe('axe-a')
   })
 
+  it('gives the shields of the same rarity different models', () => {
+    const pairs = [
+      ['shield-buckler', 'shield-round'],
+      ['shield-kite', 'shield-spiked'],
+      ['shield-tower', 'shield-warden'],
+      ['shield-dawnwall', 'shield-mirrorwall'],
+    ]
+    for (const [first, second] of pairs) expect(weaponModel(weapon('Shield', 'Common', { id: first }))).not.toBe(weaponModel(weapon('Shield', 'Common', { id: second })))
+    expect(offHandModel(weapon('Shield', 'Rare', { id: 'shield-kite' }))).toBe('shield-b')
+  })
+
+  it('always gives one item the same model', () => {
+    expect(weaponModel(weapon('Sword', 'Epic', { id: 'sword-duelist' }))).toBe(weaponModel(weapon('Sword', 'Epic', { id: 'sword-duelist' })))
+  })
+
+  it('gives wands and rods the wand model', () => {
+    expect(weaponModel(weapon('Staff', 'Common', { id: 'staff-ash', name: 'Ash Wand', twoHanded: true }))).toBe('wand')
+    expect(weaponModel(weapon('Staff', 'Rare', { id: 'staff-copper', name: 'Copper Rod', twoHanded: true }))).toBe('wand')
+    expect(weaponModel(weapon('Staff', 'Common', { id: 'staff-oak', name: 'Oak Staff', twoHanded: true }))).toBe('staff')
+  })
+
   it('arms the off hand with the same look as the main hand', () => {
     expect(offHandModel(weapon('Dagger', 'Legendary'))).toBe(weaponModel(weapon('Dagger', 'Legendary')))
     expect(offHandModel(weapon('Staff', 'Rare'))).toBeUndefined()

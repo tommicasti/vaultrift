@@ -9,6 +9,7 @@ public sealed class Merchant
     public const int RestockMarkupPercent = 25;
 
     private readonly List<Offer> _offers;
+    private readonly Dictionary<Guid, Dictionary<int, int>> _bought = [];
 
     public Merchant(Position position, IEnumerable<ItemInstance> stock, int floor = 1)
         : this(position, stock.Select(item => new StockItem(item)), floor)
@@ -44,6 +45,34 @@ public sealed class Merchant
     }
 
     internal Offer? Find(int offerId) => _offers.FirstOrDefault(offer => offer.Id == offerId);
+
+    public IReadOnlyList<Offer> OffersFor(Guid buyer) =>
+        _offers
+            .Select(offer => (Offer: offer, Times: TimesBought(buyer, offer.Id)))
+            .Where(pair => pair.Times == 0 || pair.Offer.Kind == OfferKind.Unlimited)
+            .Select(pair => pair.Offer with { Price = Raised(pair.Offer.Price, pair.Times) })
+            .ToList();
+
+    public Offer? FindFor(Guid buyer, int offerId) => OffersFor(buyer).FirstOrDefault(offer => offer.Id == offerId);
+
+    internal void SoldTo(Guid buyer, Offer offer)
+    {
+        if (!_bought.TryGetValue(buyer, out var ledger))
+            _bought[buyer] = ledger = [];
+
+        ledger[offer.Id] = ledger.GetValueOrDefault(offer.Id) + 1;
+    }
+
+    private int TimesBought(Guid buyer, int offerId) =>
+        _bought.TryGetValue(buyer, out var ledger) ? ledger.GetValueOrDefault(offerId) : 0;
+
+    private static int Raised(int price, int times)
+    {
+        for (var step = 0; step < times; step++)
+            price = Restocked(price);
+
+        return price;
+    }
 
     internal void Sold(Offer offer)
     {

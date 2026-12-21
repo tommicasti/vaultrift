@@ -8,6 +8,7 @@ using Vaultrift.Api.Mapping;
 using Vaultrift.Api.Realtime;
 using Vaultrift.Api.Turns;
 using Vaultrift.Infrastructure.Content;
+using Vaultrift.Infrastructure.Overworld;
 using Vaultrift.Infrastructure.Realtime;
 using Vaultrift.Infrastructure.Vault;
 
@@ -33,12 +34,36 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms, Turn
             return ValidationProblem(ModelState);
         }
 
-        var hero = vault.CreateHero(accountId, playerClass, request.Name);
+        if (request.Look is { IsValid: false })
+        {
+            ModelState.AddModelError(nameof(request.Look), "That look is not available.");
+            return ValidationProblem(ModelState);
+        }
+
+        var hero = vault.CreateHero(accountId, playerClass, request.Name, request.Look);
 
         if (hero is null)
             return Problem($"An account can keep up to {VaultService.MaxHeroes} heroes.", statusCode: StatusCodes.Status409Conflict);
 
         return Describe(accountId).Heroes.First(card => card.Id == hero.Id);
+    }
+
+    [HttpPut("heroes/{id:guid}/look")]
+    public ActionResult<VaultHeroResponse> RestyleHero(Guid id, HeroLook look)
+    {
+        if (User.AccountId() is not { } accountId)
+            return Unauthorized();
+
+        if (!look.IsValid)
+        {
+            ModelState.AddModelError(nameof(look), "That look is not available.");
+            return ValidationProblem(ModelState);
+        }
+
+        if (rooms.IsInWorld(id))
+            return Problem("That hero is in a world right now.", statusCode: StatusCodes.Status409Conflict);
+
+        return vault.RestyleHero(accountId, id, look) ? Describe(accountId).Heroes.First(card => card.Id == id) : NotFound();
     }
 
     [HttpDelete("heroes/{id:guid}")]
@@ -82,6 +107,32 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms, Turn
             return Problem("That world is open right now.", statusCode: StatusCodes.Status409Conflict);
 
         return vault.DeleteWorld(accountId, id) ? Describe(accountId) : NotFound();
+    }
+
+    [HttpPost("overworlds")]
+    public ActionResult<VaultOverworldResponse> CreateOverworld(CreateOverworldRequest request)
+    {
+        if (User.AccountId() is not { } accountId)
+            return Unauthorized();
+
+        var world = vault.CreateOverworld(accountId, OverworldSeed.Parse(request.Seed));
+
+        if (world is null)
+            return Problem($"An account can keep up to {VaultService.MaxOverworlds} open worlds.", statusCode: StatusCodes.Status409Conflict);
+
+        return (Describe(accountId).Overworlds ?? []).First(card => card.Id == world.Id);
+    }
+
+    [HttpDelete("overworlds/{id:guid}")]
+    public ActionResult<VaultResponse> DeleteOverworld(Guid id)
+    {
+        if (User.AccountId() is not { } accountId)
+            return Unauthorized();
+
+        if (rooms.IsWorldOpen(id))
+            return Problem("That world is open right now.", statusCode: StatusCodes.Status409Conflict);
+
+        return vault.DeleteOverworld(accountId, id) ? Describe(accountId) : NotFound();
     }
 
     [HttpGet("deposit/{heroId:guid}")]
@@ -193,7 +244,8 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms, Turn
                     hero.PlaySeconds,
                     rooms.IsInWorld(hero.Id),
                     hero.UpdatedAt,
-                    AccountController.GearOf(hero.Gear)))
+                    AccountController.GearOf(hero.Gear),
+                    hero.Look?.Code))
                 .ToList(),
             contents.Worlds
                 .Select(world => new VaultWorldResponse(
@@ -210,6 +262,9 @@ public sealed class VaultController(VaultService vault, RoomRegistry rooms, Turn
                     world.IsConquered,
                     world.GraveOwners ?? [],
                     world.Pace))
+                .ToList(),
+            (contents.Overworlds ?? [])
+                .Select(world => new VaultOverworldResponse(world.Id, world.Seed, world.PlaySeconds, world.Visited, rooms.IsWorldOpen(world.Id), world.CreatedAt, world.UpdatedAt))
                 .ToList());
     }
 }

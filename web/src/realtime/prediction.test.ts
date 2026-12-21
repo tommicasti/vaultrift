@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hitsWall, Predictor, slide } from './prediction'
+import { hitsWall, Predictor, setOutdoorRules, slide } from './prediction'
 
 const room = ['#####', '#...#', '#...#', '#####']
 
@@ -124,5 +124,48 @@ describe('Predictor', () => {
     const predictor = new Predictor()
     predictor.advance(room, walk(1), 1, 0)
     expect(predictor.isReady).toBe(false)
+  })
+})
+
+describe('the edge of an outdoor zone', () => {
+  const zone = Array.from({ length: 8 }, () => '........')
+  const east = Array.from({ length: 8 }, () => '....')
+  const beyond = (x: number, y: number) => (x >= 8 && x < 12 ? east[y]?.[x - 8] : undefined)
+
+  it('lets the hero walk on into the next zone without stopping', () => {
+    setOutdoorRules(true, beyond)
+    const predictor = new Predictor()
+    predictor.reset(6, 4)
+    let last = predictor.x
+    for (let frame = 0; frame < 60; frame++) {
+      predictor.advance(zone, walk(1), 1 / 60, frame * 16)
+      expect(predictor.x).toBeGreaterThanOrEqual(last)
+      last = predictor.x
+    }
+    expect(predictor.x).toBeGreaterThan(8)
+    setOutdoorRules(false)
+  })
+
+  it('stops at the edge of the world, where there is nothing beyond', () => {
+    setOutdoorRules(true, () => undefined)
+    expect(slide(zone, { x: 7.1, y: 4 }, 0.5, 0, 0.3).x).toBeCloseTo(7.1)
+    setOutdoorRules(false)
+  })
+
+  it('stops at a tree on the other side of the border', () => {
+    setOutdoorRules(true, (x, y) => (x === 8 && y === 4 ? 'o' : '.'))
+    expect(slide(zone, { x: 7.4, y: 4 }, 0.2, 0, 0.3).x).toBeCloseTo(7.4)
+    setOutdoorRules(false)
+  })
+
+  it('keeps going after the zone changes under it', () => {
+    setOutdoorRules(true, beyond)
+    const predictor = new Predictor()
+    predictor.reset(7.9, 4)
+    predictor.shift(-8, 0)
+    expect(predictor.x).toBeCloseTo(-0.1)
+    predictor.reconcile({ x: -0.1, y: 4 }, 0, 0)
+    expect(predictor.x).toBeCloseTo(-0.1)
+    setOutdoorRules(false)
   })
 })

@@ -25,5 +25,7 @@ public enum EffectKind
     Ambush,
     Phantom,
     ManaSiphon,
-    SpellMastery
+    SpellMastery,
+    Light,
+    SpiritSight
 }

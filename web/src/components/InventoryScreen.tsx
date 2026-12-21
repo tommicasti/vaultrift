@@ -21,7 +21,7 @@ import { ItemIcon } from './ItemIcon'
 import { MarkBadge, MarkIcon } from './MarkBadge'
 import { Sprite } from './Sprite'
 
-const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'Neck', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak', 'ClassMod']
+const slotOrder: EquipmentSlot[] = ['Ring1', 'Head', 'Neck', 'MainHand', 'Body', 'OffHand', 'Ring2', 'Feet', 'Cloak', 'ClassMod', 'Belt']
 
 const oneHandedCategories = new Set(['Sword', 'Dagger'])
 
@@ -42,6 +42,7 @@ interface InventoryScreenProps {
   onPreview: (entryId: number, hand?: EquipmentSlot) => Promise<StatsPreview>
   onClose: () => void
   portrait?: ReactNode
+  spoilsIn?: Readonly<Record<string, number>>
 }
 
 const notWearable = new Set(['Potion', 'Scroll', 'Rune'])
@@ -82,6 +83,7 @@ export function InventoryScreen({
   onPreview,
   onClose,
   portrait,
+  spoilsIn,
 }: InventoryScreenProps) {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [sort, setSort] = useState<BackpackSort>(loadBackpackSort)
@@ -155,8 +157,8 @@ export function InventoryScreen({
   function handleBackpackDoubleClick(entry: InventoryEntryState) {
     if (disabled) return
 
-    if (entry.item.category === 'Potion' || entry.item.category === 'Rune') onUse(entry.id)
-    else if (entry.item.category !== 'Scroll') onEquip(entry.id)
+    if (entry.item.category === 'Potion' || entry.item.category === 'Rune' || entry.item.category === 'Food') onUse(entry.id)
+    else if (!['Scroll', 'Offering', 'Relic', 'Trophy', 'Resource', 'Tool'].includes(entry.item.category)) onEquip(entry.id)
   }
 
   function handleBackpackClick(entry: InventoryEntryState, shiftKey: boolean) {
@@ -381,6 +383,7 @@ export function InventoryScreen({
           key={selected?.id ?? 'none'}
           onPreviewHand={setPreviewHand}
           entry={selected}
+          spoilsIn={selected ? spoilsIn?.[selected.item.id] : undefined}
           equippedSlot={selectedSlot}
           playerClassId={player.classId}
           playerLevel={player.level}
@@ -408,6 +411,7 @@ export function InventoryScreen({
 
 interface ItemDetailsProps {
   entry?: InventoryEntryState
+  spoilsIn?: number
   equippedSlot?: EquipmentSlot
   playerClassId?: string
   playerLevel: number
@@ -442,6 +446,7 @@ function ItemDetails({
   onDiscard,
   onMark,
   onPreviewHand,
+  spoilsIn,
 }: ItemDetailsProps) {
   const [confirmingDiscard, setConfirmingDiscard] = useState(false)
 
@@ -456,7 +461,9 @@ function ItemDetails({
   const { item } = entry
   const isScroll = item.category === 'Scroll'
   const isRune = item.category === 'Rune'
-  const isPotion = item.category === 'Potion' || isScroll || isRune
+  const isFood = item.category === 'Food'
+  const isMaterial = ['Offering', 'Relic', 'Trophy', 'Resource', 'Tool'].includes(item.category)
+  const isPotion = item.category === 'Potion' || isScroll || isRune || isFood || isMaterial
   const isOneHanded = oneHandedCategories.has(item.category)
   const isForeignMod = item.classId !== undefined && item.classId !== playerClassId
   const element = describeElement(item)
@@ -495,12 +502,13 @@ function ItemDetails({
             {describeEffect(effect)}
           </div>
         ))}
+        {isFood && spoilsIn !== undefined && <div className="item-effect item-spoils">{spoilsIn > 60 ? `Goes bad in ${Math.ceil(spoilsIn / 60)} min` : 'Goes bad any moment'}</div>}
         {item.description && <p className="item-description">{item.description}</p>}
       </div>
       <div className="item-actions">
-        {isPotion && !isScroll && (
+        {isPotion && !isScroll && !isMaterial && (
           <button disabled={disabled} onClick={() => onUse(entry.id)}>
-            {isRune ? 'Use on weapon' : 'Use'}
+            {isRune ? 'Use on weapon' : isFood ? 'Eat' : 'Use'}
           </button>
         )}
         {isScroll && (
@@ -526,7 +534,7 @@ function ItemDetails({
             ))}
           </div>
         )}
-        {isPotion && !isRune && (
+        {isPotion && !isRune && !isFood && !isMaterial && (
           <div className="quick-slot-picker" role="group" aria-label="Quick slot">
             <span className="label">Quick</span>
             {quickSlotKeys.map((key, slot) => ({ key, slot })).filter(({ slot }) => (slot === scrollSlot) === isScroll).map(({ key, slot }) => (

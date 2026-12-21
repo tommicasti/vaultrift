@@ -22,9 +22,9 @@ public sealed class LiveTerrainTests
     private static LiveFloor Floor(string[] rows, int startX, int startY) =>
         new(DungeonMap.Parse(rows), new Position(startX, startY), new NeverLucky());
 
-    private static List<LiveEvent> Run(LiveFloor floor, double seconds, int heroId = 1, double moveX = 0, double moveY = 0, bool attack = false, double aimX = 0)
+    private static List<LiveEvent> Run(LiveFloor floor, double seconds, int heroId = 1, double moveX = 0, double moveY = 0, bool attack = false, double aimX = 0, double aimY = 0)
     {
-        floor.SetInput(heroId, HeroInput.Of(moveX, moveY, attack, aimX, 0));
+        floor.SetInput(heroId, HeroInput.Of(moveX, moveY, attack, aimX, aimY));
         var events = new List<LiveEvent>();
 
         for (var tick = 0; tick < (int)Math.Round(seconds * LiveRules.TicksPerSecond); tick++)
@@ -126,6 +126,17 @@ public sealed class LiveTerrainTests
         Assert.Equal(TileType.Floor, floor.Map.GetTile(new Position(2, 1)));
         Assert.Contains(events.OfType<MonsterShardHit>(), hit => hit.MonsterId == rat.Id);
         Assert.Contains(events.OfType<TilesChanged>(), change => change.Tile == TileType.Floor);
+    }
+
+    [Fact]
+    public void StrikingPastAnOpenEdgeOfTheMapDoesNothing()
+    {
+        var floor = Floor(["......", "......", "......"], 2, 0);
+        floor.AddHero(1, "Casti", "knight", Sturdy);
+
+        var events = Run(floor, 0.1, attack: true, aimY: -1);
+
+        Assert.Empty(events.OfType<ObstacleBroken>());
     }
 
     [Fact]

@@ -245,6 +245,11 @@ public static class ItemCatalog
             "Every wound you open quickens the next.",
             AttackSpeed(12), Attack(2), Defense(1)) with { Effects = [Effect(EffectKind.LifeSteal, 10)] },
 
+        Lantern(LanternIron, "Wrought Iron Lantern", Rarity.Common, 6),
+        Lantern(LanternBronze, "Bronze Lantern", Rarity.Rare, 7),
+        LegendaryGear(LanternSpirit, "Spirit Lantern", EquipmentKind.Lantern,
+            "Its pale flame shows what hides in plain sight.") with { Effects = [Effect(EffectKind.Light, 7), Effect(EffectKind.SpiritSight, 1)] },
+
         Gear("cloak-common", "Traveler's Cloak", EquipmentKind.Cloak, Rarity.Common, Evasion(1)),
         Gear("cloak-rare", "Hooded Cloak", EquipmentKind.Cloak, Rarity.Rare, Evasion(2)),
         Gear("cloak-epic", "Shadow Mantle", EquipmentKind.Cloak, Rarity.Epic, Evasion(3), Defense(1)),
@@ -374,8 +379,18 @@ public static class ItemCatalog
     public static IReadOnlyList<WeaponDefinition> Exotics { get; } =
         All.OfType<WeaponDefinition>().Where(weapon => weapon.Rarity == Rarity.Exotic).ToList();
 
+    public const string LanternIron = "lantern-iron";
+    public const string LanternBronze = "lantern-bronze";
+    public const string LanternSpirit = "lantern-spirit";
+
     public static IReadOnlyList<EquipmentDefinition> Equipment { get; } =
-        All.OfType<EquipmentDefinition>().Where(item => item.Kind != EquipmentKind.ClassMod).ToList();
+        All.OfType<EquipmentDefinition>().Where(item => item.Kind is not (EquipmentKind.ClassMod or EquipmentKind.Lantern)).ToList();
+
+    public static IReadOnlyList<GearDefinition> Lanterns { get; } =
+        All.OfType<GearDefinition>().Where(item => item.Kind == EquipmentKind.Lantern).ToList();
+
+    public static int LightOf(ItemDefinition? item) =>
+        item is GearDefinition gear ? gear.Effects.Where(effect => effect.Kind == EffectKind.Light).Select(effect => effect.Amount).DefaultIfEmpty(0).Max() : 0;
 
     public static IReadOnlyList<GearDefinition> ClassMods { get; } =
         All.OfType<GearDefinition>().Where(item => item.Kind == EquipmentKind.ClassMod).ToList();
@@ -443,6 +458,9 @@ public static class ItemCatalog
         All.FirstOrDefault(item => item.Id == id)
         ?? Spares.FirstOrDefault(item => item.Id == id) as ItemDefinition
         ?? DragonShards.FirstOrDefault(item => item.Id == id) as ItemDefinition
+        ?? Overworld.OverworldProgress.FindItem(id) as ItemDefinition
+        ?? Overworld.OverworldCraft.FindItem(id) as ItemDefinition
+        ?? Overworld.OverworldGear.Find(id) as ItemDefinition
         ?? throw new KeyNotFoundException($"No item with id '{id}' exists in the catalog.");
 
     private const string SparePrefix = "spare-";
@@ -457,7 +475,7 @@ public static class ItemCatalog
             : "Reforged to its peak: only a victory on Hardcore makes it this strong.";
 
     private static WeaponDefinition DragonAxes(int tier) =>
-        new($"dragon-shard-{tier}", Tiered("Asce del Drago", tier), Rarity.Platinum, WeaponType.Axe,
+        new($"dragon-shard-{tier}", Tiered("Dragon Axes", tier), Rarity.Platinum, WeaponType.Axe,
             [Attack(18 + 3 * tier), Defense(2 + tier), Critical(4 + tier)],
             $"Twin axes: every attack sweeps, then strikes the target again. {DragonBound} {Earned(tier)}")
         {
@@ -468,16 +486,16 @@ public static class ItemCatalog
         };
 
     private static WeaponDefinition DragonBlade(int tier) =>
-        new($"dragon-blade-{tier}", Tiered("Lama del Drago", tier), Rarity.Platinum, WeaponType.Sword,
+        new($"dragon-blade-{tier}", Tiered("Dragon Blade", tier), Rarity.Platinum, WeaponType.Sword,
             [Attack(16 + 3 * tier), Defense(1 + tier), Critical(4 + tier)],
-            $"The knight's half of the pair, made to fight beside the Egida del Drago. {DragonBound} {Earned(tier)}")
+            $"The knight's half of the pair, made to fight beside the Dragon Aegis. {DragonBound} {Earned(tier)}")
         {
             IsBound = true,
             ScalesWithLevel = true
         };
 
     private static GearDefinition DragonAegis(int tier) =>
-        new($"dragon-aegis-{tier}", Tiered("Egida del Drago", tier), Rarity.Platinum, EquipmentKind.Shield,
+        new($"dragon-aegis-{tier}", Tiered("Dragon Aegis", tier), Rarity.Platinum, EquipmentKind.Shield,
             [Defense(5 + 2 * tier), Block(24 + 3 * tier)],
             $"A shield of dragon scale that blocks far more often than any other. {DragonBound} {Earned(tier)}")
         {
@@ -486,7 +504,7 @@ public static class ItemCatalog
         };
 
     private static WeaponDefinition DragonBow(int tier) =>
-        new($"dragon-bow-{tier}", Tiered("Arco del Drago", tier), Rarity.Platinum, WeaponType.Bow,
+        new($"dragon-bow-{tier}", Tiered("Dragon Bow", tier), Rarity.Platinum, WeaponType.Bow,
             [Attack(17 + 3 * tier), Evasion(3 + tier), Critical(5 + tier)],
             $"Its arrows pierce every monster in line; each one after the first takes 75% damage. {DragonBound} {Earned(tier)}")
         {
@@ -496,7 +514,7 @@ public static class ItemCatalog
         };
 
     private static WeaponDefinition DragonFangs(int tier) =>
-        new($"dragon-fangs-{tier}", Tiered("Zanne del Drago", tier), Rarity.Platinum, WeaponType.Dagger,
+        new($"dragon-fangs-{tier}", Tiered("Dragon Fangs", tier), Rarity.Platinum, WeaponType.Dagger,
             [Attack(16 + 3 * tier), Critical(10 + 2 * tier), Evasion(3 + tier)],
             $"A single one-handed dagger, light and quick. {DragonBound} {Earned(tier)}")
         {
@@ -518,7 +536,7 @@ public static class ItemCatalog
             _ => "tornado"
         });
 
-        return new($"dragon-staff-{tier}-{element.ToString().ToLowerInvariant()}", Tiered("Bastone del Drago", tier), Rarity.Platinum, WeaponType.Staff,
+        return new($"dragon-staff-{tier}-{element.ToString().ToLowerInvariant()}", Tiered("Dragon Staff", tier), Rarity.Platinum, WeaponType.Staff,
             [Attack(12 + 3 * tier), Mana(10 + 5 * tier)],
             $"Casts {spell.Name} and holds a deep well of mana. {DragonBound} {Earned(tier)}",
             spell.Element)
@@ -580,6 +598,9 @@ public static class ItemCatalog
 
     private static GearDefinition Gear(string id, string name, EquipmentKind kind, Rarity rarity, params StatModifier[] modifiers) =>
         new(id, name, rarity, kind, modifiers);
+
+    private static GearDefinition Lantern(string id, string name, Rarity rarity, int light) =>
+        new(id, name, rarity, EquipmentKind.Lantern, []) { Effects = [Effect(EffectKind.Light, light)] };
 
     private static GearDefinition Ring(string id, string name, Rarity rarity, ItemEffect effect, params StatModifier[] modifiers) =>
         new(id, name, rarity, EquipmentKind.Ring, modifiers) { Effects = [effect] };

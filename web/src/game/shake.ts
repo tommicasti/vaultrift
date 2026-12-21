@@ -1,3 +1,5 @@
+import { settings } from './settings'
+
 const decayPerSecond = 2.6
 const maxOffset = 0.42
 const maxRoll = 0.035
@@ -10,8 +12,9 @@ function calm(): boolean {
 }
 
 export function kick(amount: number) {
-  if (calm()) return
-  trauma = Math.min(1, trauma + Math.max(0, amount))
+  const scale = settings().shake
+  if (calm() || scale <= 0) return
+  trauma = Math.min(1, trauma + Math.max(0, amount) * scale)
 }
 
 export function hurtKick(damage: number, maxHealth: number) {

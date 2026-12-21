@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { claimCodes, getAccount, logout, type AccountInfo } from './api/accountApi'
 import type { Difficulty } from './api/types'
-import { createHero, createWorld, deleteHero, deleteWorld, getVault, VaultError, type VaultHero, type VaultInfo, type VaultWorld, type WorldPace } from './api/vaultApi'
+import {
+  createHero,
+  restyleHero,
+  type HeroLookRequest,
+  createOverworld,
+  createWorld,
+  deleteHero,
+  deleteOverworld,
+  deleteWorld,
+  getVault,
+  VaultError,
+  type VaultHero,
+  type VaultInfo,
+  type VaultOverworld,
+  type VaultWorld,
+  type WorldPace,
+} from './api/vaultApi'
 import { HomeScreen } from './components/HomeScreen'
 import { clearLocalHeroes, localSaveCodes } from './game/savedHeroes'
 import { LiveGame, type LiveMode } from './realtime/LiveGame'
@@ -89,13 +105,22 @@ function App() {
     }
   }
 
-  async function newHero(classId: string, name: string): Promise<string | null> {
+  async function newHero(classId: string, name: string, look?: HeroLookRequest): Promise<string | null> {
     const hero = await guarded(async () => {
-      const created = await createHero(classId, name)
+      const created = await createHero(classId, name, look)
       setVault(await getVault())
       return created
     })
     return hero?.id ?? null
+  }
+
+  async function restyle(hero: VaultHero, look: HeroLookRequest): Promise<boolean> {
+    const changed = await guarded(async () => {
+      const updated = await restyleHero(hero.id, look)
+      setVault(await getVault())
+      return updated
+    })
+    return changed !== null
   }
 
   async function forgetHero(hero: VaultHero) {
@@ -120,6 +145,21 @@ function App() {
     if (world) enter(hero, world, shared)
   }
 
+  async function forgetOverworld(world: VaultOverworld) {
+    if (!window.confirm(`Delete the open world with seed ${world.seed}? It will be gone for good.`)) return
+    const next = await guarded(() => deleteOverworld(world.id))
+    if (next) setVault(next)
+  }
+
+  function enterOverworld(hero: VaultHero, world: VaultOverworld, shared: boolean) {
+    setLive({ mode: { kind: 'overworld', worldId: world.id, shared }, heroId: hero.id })
+  }
+
+  async function newOverworld(hero: VaultHero, seed: string, shared: boolean) {
+    const world = await guarded(() => createOverworld(seed))
+    if (world) enterOverworld(hero, world, shared)
+  }
+
   const leaveTurns = useCallback((message?: string) => {
     setTurns(null)
     if (message) setError(message)
@@ -140,11 +180,16 @@ function App() {
       onSignedIn={handleSignedIn}
       onSignOut={handleSignOut}
       onNewHero={newHero}
+      onRestyleHero={restyle}
       onForgetHero={hero => void forgetHero(hero)}
       onPlay={enter}
       onNewWorld={(hero, difficulty, shared, pace) => void newWorld(hero, difficulty, shared, pace)}
       onForgetWorld={world => void forgetWorld(world)}
       onJoin={(hero, code) => setLive({ mode: { kind: 'join', code }, heroId: hero.id })}
+      overworlds={vault.overworlds ?? []}
+      onPlayOverworld={enterOverworld}
+      onNewOverworld={(hero, seed, shared) => void newOverworld(hero, seed, shared)}
+      onForgetOverworld={world => void forgetOverworld(world)}
     />
   )
 }

@@ -108,6 +108,18 @@ public sealed partial class LiveFloor
     public bool IsAtTotem(int heroId) =>
         Totem is { } totem && HeroById(heroId) is { IsDead: false } hero && Near(hero, totem.Tile, LiveRules.FixtureReach);
 
+    public int Bounty(int heroId, int coins, int experience)
+    {
+        if (HeroById(heroId) is not { } hero)
+            return 0;
+
+        var before = hero.Player.Level;
+        hero.Player.GainCoins(coins);
+        hero.Player.GainExperience(experience);
+        hero.Touch();
+        return hero.Player.Level - before;
+    }
+
     public int SellPrice(InventoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
@@ -119,7 +131,7 @@ public sealed partial class LiveFloor
         if (TraderAt(heroId) is not { } hero)
             return TradeRejected(TradeResult.NoMerchantNearby);
 
-        if (Merchant!.Find(offerId) is not { } offer)
+        if (Merchant!.FindFor(BuyerOf(hero), offerId) is not { } offer)
             return TradeRejected(TradeResult.OfferNotFound);
 
         if (hero.Player.Coins < offer.Price)
@@ -129,8 +141,8 @@ public sealed partial class LiveFloor
             return TradeRejected(TradeResult.BackpackFull);
 
         hero.Player.TrySpendCoins(offer.Price);
-        Merchant.Sold(offer);
-        TouchTraders();
+        Merchant.SoldTo(BuyerOf(hero), offer);
+        hero.Touch();
         return Traded(new ItemBought(offer.Item, offer.Price));
     }
 
@@ -187,6 +199,12 @@ public sealed partial class LiveFloor
         hero.Touch();
         return Traded(new JunkSold(junk.Sum(entry => entry.Quantity), price));
     }
+
+    public IReadOnlyList<Offer> OffersFor(int heroId) =>
+        Merchant is { } merchant && HeroById(heroId) is { } hero ? merchant.OffersFor(BuyerOf(hero)) : [];
+
+    private static Guid BuyerOf(LiveHero hero) =>
+        hero.Owner != Guid.Empty ? hero.Owner : new Guid(hero.Id, 0, 0, new byte[8]);
 
     private LiveHero? HeroById(int heroId) => _heroes.FirstOrDefault(hero => hero.Id == heroId);
 

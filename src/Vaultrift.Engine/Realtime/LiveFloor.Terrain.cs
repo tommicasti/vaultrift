@@ -44,6 +44,12 @@ public sealed partial class LiveFloor
         {
             var player = hero.Player;
 
+            if (hero.Boons.HasFlag(HeroBoon.MossSkin))
+            {
+                player.PoisonTurns = 0;
+                continue;
+            }
+
             if (Map.IsSpores(Collision.TileOf(hero.Position)))
             {
                 if (!player.IsPoisoned)
@@ -102,7 +108,7 @@ public sealed partial class LiveFloor
             return true;
         }
 
-        if (Map.GetTile(front) != TileType.Obstacle)
+        if (!Map.IsInside(front) || Map.GetTile(front) != TileType.Obstacle)
             return false;
 
         ChangeTiles([front], TileType.Floor, null, events);

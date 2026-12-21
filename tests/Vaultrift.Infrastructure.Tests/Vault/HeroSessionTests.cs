@@ -23,6 +23,30 @@ public sealed class HeroSessionTests
         Assert.Empty(hero.Played);
     }
 
+    [Fact]
+    public void TheLookIsKeptInTheSave()
+    {
+        var look = new HeroLook(2, 9, 11, 1, 2, 0, 1, 6, 3);
+        var hero = HeroSession.Create(Guid.NewGuid(), Guid.NewGuid(), ClassCatalog.Find("mage")!, "Elisa", Now, look);
+
+        var restored = HeroSession.Restore(hero.ToEntry(Now));
+
+        Assert.Equal(look, restored.Look);
+        Assert.Equal("2.9.11.1.2.0.1.6.3", restored.Look!.Code);
+    }
+
+    [Fact]
+    public void AnUnknownLookIsRefused()
+    {
+        var hero = Mage();
+
+        Assert.False(hero.Restyle(new HeroLook(HeroLook.Skins, 0, 0, 0, 0, 0, 0, 0)));
+        Assert.False(hero.Restyle(new HeroLook(0, 0, 0, 0, 0, 0, 0, 0, HeroLook.Fringes)));
+        Assert.Null(hero.Look);
+        Assert.True(hero.Restyle(new HeroLook(0, 0, 0, 0, 0, 0, 0, 0)));
+        Assert.NotNull(hero.Look);
+    }
+
     private static HeroSession Veteran()
     {
         var fresh = Mage();

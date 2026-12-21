@@ -4,5 +4,7 @@ public enum RewardKind
 {
     New,
     Reforged,
-    Mastered
+    Mastered,
+    Trophy,
+    Relic
 }

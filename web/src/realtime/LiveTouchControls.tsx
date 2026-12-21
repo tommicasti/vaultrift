@@ -12,6 +12,7 @@ interface LiveTouchControlsProps {
   onMove: (x: number, y: number) => void
   onAttack: (down: boolean) => void
   onLook?: (dx: number, dy: number) => void
+  onOrbit?: (dx: number, dy: number) => void
   onQuickSlot: (slot: number) => void
   onBackpack: () => void
   onLeave: () => void
@@ -24,7 +25,9 @@ const lookThreshold = 8
 const holdMs = 220
 const tapMs = 150
 
-export function LiveTouchControls({ quickSlots, ability, onAbility, onMove, onAttack, onLook, onQuickSlot, onBackpack, onLeave, sprinting, onSprint }: LiveTouchControlsProps) {
+export function LiveTouchControls({ quickSlots, ability, onAbility, onMove, onAttack, onLook, onOrbit, onQuickSlot, onBackpack, onLeave, sprinting, onSprint }: LiveTouchControlsProps) {
+  const camera = useRef<{ id: number; x: number; y: number } | null>(null)
+  const [turning, setTurning] = useState(false)
   const origin = useRef<{ id: number; x: number; y: number } | null>(null)
   const [knob, setKnob] = useState<{ x: number; y: number } | null>(null)
   const pad = useRef<{ id: number; startX: number; startY: number; x: number; y: number; moved: boolean; holding: boolean; timer: number } | null>(null)
@@ -71,6 +74,33 @@ export function LiveTouchControls({ quickSlots, ability, onAbility, onMove, onAt
           <div className="live-stick-knob" style={knob ? { transform: `translate(${knob.x}px, ${knob.y}px)` } : undefined} />
         </div>
       </div>
+      {onOrbit && (
+        <div
+          className={turning ? 'live-camera-pad on' : 'live-camera-pad'}
+          aria-label="Turn the camera"
+          onPointerDown={event => {
+            event.currentTarget.setPointerCapture(event.pointerId)
+            camera.current = { id: event.pointerId, x: event.clientX, y: event.clientY }
+            setTurning(true)
+          }}
+          onPointerMove={event => {
+            const current = camera.current
+            if (!current || current.id !== event.pointerId) return
+            onOrbit(event.clientX - current.x, event.clientY - current.y)
+            camera.current = { id: current.id, x: event.clientX, y: event.clientY }
+          }}
+          onPointerUp={() => {
+            camera.current = null
+            setTurning(false)
+          }}
+          onPointerCancel={() => {
+            camera.current = null
+            setTurning(false)
+          }}
+        >
+          <span aria-hidden="true">⟲</span>
+        </div>
+      )}
       <div className="live-buttons">
         {onLook ? (
           <button
