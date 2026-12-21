@@ -279,3 +279,26 @@
   white-space: nowrap;
   pointer-events: none;
 }
+
+.scene3d-floor-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  background: rgb(20 16 30 / 55%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 35%);
+  pointer-events: none;
+  animation: scene3d-floor-bob 1.6s ease-in-out infinite;
+}
+
+.scene3d-floor-icon .item-icon {
+  width: 24px;
+  height: 24px;
+}
+
+@keyframes scene3d-floor-bob {
+  50% {
+    transform: translateY(-3px);
+  }
+}

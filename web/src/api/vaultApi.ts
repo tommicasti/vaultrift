@@ -11,6 +11,7 @@ export interface VaultHero {
   inWorld: boolean
   updatedAt: string
   gear: HeroGearItem[]
+  look?: string | null
 }
 
 export type WorldPace = 'Realtime' | 'Turns'
@@ -31,9 +32,20 @@ export interface VaultWorld {
   pace: WorldPace
 }
 
+export interface VaultOverworld {
+  id: string
+  seed: string
+  playSeconds: number
+  visited: number
+  isOpen: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 export interface VaultInfo {
   heroes: VaultHero[]
   worlds: VaultWorld[]
+  overworlds?: VaultOverworld[] | null
 }
 
 export class VaultError extends Error {
@@ -45,7 +57,7 @@ export class VaultError extends Error {
   }
 }
 
-async function send<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<T> {
+async function send<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api/vault${path}`, {
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -70,8 +82,24 @@ export function getVault(): Promise<VaultInfo> {
   return send<VaultInfo>('GET', '')
 }
 
-export function createHero(classId: string, name: string): Promise<VaultHero> {
-  return send<VaultHero>('POST', '/heroes', { classId, name })
+export interface HeroLookRequest {
+  skin: number
+  hair: number
+  hairColor: number
+  eyes: number
+  nose: number
+  mouth: number
+  beard: number
+  outfit: number
+  fringe: number
+}
+
+export function createHero(classId: string, name: string, look?: HeroLookRequest): Promise<VaultHero> {
+  return send<VaultHero>('POST', '/heroes', { classId, name, look })
+}
+
+export function restyleHero(heroId: string, look: HeroLookRequest): Promise<VaultHero> {
+  return send<VaultHero>('PUT', `/heroes/${heroId}/look`, look)
 }
 
 export function deleteHero(heroId: string): Promise<VaultInfo> {
@@ -84,6 +112,14 @@ export function createWorld(difficulty: Difficulty, classId: string, pace: World
 
 export function deleteWorld(worldId: string): Promise<VaultInfo> {
   return send<VaultInfo>('DELETE', `/worlds/${worldId}`)
+}
+
+export function createOverworld(seed: string): Promise<VaultOverworld> {
+  return send<VaultOverworld>('POST', '/overworlds', { seed: seed.trim() || null })
+}
+
+export function deleteOverworld(worldId: string): Promise<VaultInfo> {
+  return send<VaultInfo>('DELETE', `/overworlds/${worldId}`)
 }
 
 export interface DepositSlot {

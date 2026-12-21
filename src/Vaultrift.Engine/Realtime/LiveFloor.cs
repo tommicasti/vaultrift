@@ -40,6 +40,14 @@ public sealed partial class LiveFloor
 
     public IReadOnlyList<LiveItem> Items => _items;
 
+    public bool SlowInWater { get; init; }
+
+    public bool IsSwimming(LiveHero hero)
+    {
+        ArgumentNullException.ThrowIfNull(hero);
+        return SlowInWater && Map.IsDeepWater(Collision.TileOf(hero.Position));
+    }
+
     public int ItemsVersion { get; private set; }
 
     public int Seconds => (int)(Tick / LiveRules.TicksPerSecond);
@@ -123,7 +131,80 @@ public sealed partial class LiveFloor
 
     public static int ReinforcementTier(int heroes) => Math.Max(0, heroes - 1) / LiveRules.HeroesPerReinforcement;
 
-    private double ScaleFor(LiveMonster monster) => monster.Kind.IsBoss ? BossScale : PartyScale;
+    private double ScaleFor(LiveMonster monster) => (monster.Kind.IsBoss ? BossScale : PartyScale) * Might;
+
+    public double Might { get; private set; } = 1;
+
+    public void SetMight(double might)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(might, 1);
+
+        if (Math.Abs(Might - might) < 1e-9)
+            return;
+
+        Might = might;
+        Rescale();
+    }
+
+    public bool SetBoons(int heroId, HeroBoon boons)
+    {
+        if (_heroes.FirstOrDefault(hero => hero.Id == heroId) is not { } hero)
+            return false;
+
+        hero.Boons = boons;
+        hero.Touch();
+        return true;
+    }
+
+    private void Nourish()
+    {
+        foreach (var hero in _heroes.Where(hero => !hero.IsDead && hero.Boons.HasFlag(HeroBoon.WellFed) && hero.Health < hero.MaxHealth))
+        {
+            hero.Player.Heal(Math.Max(1, (int)Math.Ceiling(hero.MaxHealth * LiveRules.WellFedRegen)));
+            hero.Touch();
+        }
+
+        foreach (var hero in _heroes.Where(hero => !hero.IsDead && hero.Boons.HasFlag(HeroBoon.Starving)))
+        {
+            var floor = (int)Math.Ceiling(hero.MaxHealth * LiveRules.StarvingFloor);
+
+            if (hero.Health <= floor)
+                continue;
+
+            hero.Player.TakeDamage(Math.Min(hero.Health - floor, Math.Max(1, (int)Math.Ceiling(hero.MaxHealth * LiveRules.StarvingLoss))));
+            hero.Touch();
+        }
+    }
+
+    private AttackResult Ward(LiveMonster monster, LiveHero hero, AttackResult result)
+    {
+        if (result.Missed || result.Damage <= 0)
+            return result;
+
+        var factor = 1.0;
+
+        if (hero.Boons.HasFlag(HeroBoon.WinterHeart) && monster.Kind.AttackElement == Element.Ice)
+            factor *= LiveRules.WinterHeartFactor;
+
+        if (hero.Boons.HasFlag(HeroBoon.WellFed))
+            factor *= LiveRules.WellFedFactor;
+
+        if (_heroes.Any(ally => !ally.IsDead && ally.Boons.HasFlag(HeroBoon.Banner) && ally.Position.DistanceTo(hero.Position) <= LiveRules.BannerRadius))
+            factor *= LiveRules.BannerFactor;
+
+        return factor >= 1 ? result : result with { Damage = Math.Max(1, (int)Math.Round(result.Damage * factor)) };
+    }
+
+    public bool Place(int heroId, Vector at)
+    {
+        if (_heroes.FirstOrDefault(hero => hero.Id == heroId) is not { } hero)
+            return false;
+
+        hero.Position = at;
+        ArriveQuietly(hero);
+        hero.Touch();
+        return true;
+    }
 
     public LiveMonster AddMonster(Enemy enemy)
     {
@@ -167,7 +248,10 @@ public sealed partial class LiveFloor
         MoveProjectiles(events);
 
         if (Tick % LiveRules.TicksPerSecond == 0)
+        {
             Upkeep(events);
+            Nourish();
+        }
 
         RefreshFields();
 
@@ -194,26 +278,31 @@ public sealed partial class LiveFloor
         var input = hero.Input;
         var from = hero.Position;
 
-        if (!input.Aim.IsZero)
+        if (!input.Aim.IsZero && hero.Facing.DistanceTo(input.Aim) > 1e-3)
+        {
             hero.Facing = input.Aim;
+            hero.Touch();
+        }
 
-        var sprinting = input.Sprint && !input.Move.IsZero;
+        var sprinting = input.Sprint && !input.Attack && !input.Move.IsZero;
 
         if (!input.Move.IsZero)
         {
             if (input.Aim.IsZero)
                 hero.Facing = input.Move.Normalized();
 
-            var speed = LiveRules.HeroSpeed(hero.Speed) * (sprinting ? LiveRules.SprintFactor : 1);
+            var speed = LiveRules.HeroSpeed(hero.Speed) * (sprinting ? LiveRules.SprintFactor : 1) * (hero.Boons.HasFlag(HeroBoon.Swift) ? LiveRules.SwiftFactor : 1) * (hero.Boons.HasFlag(HeroBoon.Chilled) ? LiveRules.ChilledFactor : 1)
+                * ((hero.Boons & (HeroBoon.Hungry | HeroBoon.Starving)) != 0 ? LiveRules.HungryFactor : 1)
+                * (!SlowInWater || !Map.IsWater(Collision.TileOf(hero.Position)) ? 1 : IsSwimming(hero) ? LiveRules.SwimFactor : LiveRules.WadingFactor);
             var step = input.Move * (speed * LiveRules.TickSeconds);
-            hero.Position = Collision.Slide(Map, from, step, LiveRules.HeroRadius, point => BlockedByMonster(from, point) || BlockedByFixture(from, point), roundsCorners: true);
+            hero.Position = Collision.Slide(Map, from, step, LiveRules.HeroRadius, point => BlockedByMonster(from, point) || BlockedByFixture(from, point), roundsCorners: true, crossesEdges: true);
         }
 
         hero.IsMoving = hero.Position != from;
         hero.IsSprinting = sprinting && hero.IsMoving;
         PickUp(hero, events);
 
-        if (input.Attack && !sprinting && Time >= hero.AttackReadyAt)
+        if (input.Attack && !IsSwimming(hero) && Time >= hero.AttackReadyAt)
             Attack(hero, events);
     }
 
@@ -263,7 +352,7 @@ public sealed partial class LiveFloor
             TickAbility(hero, player.FuryTurns, turns => player.FuryTurns = turns, ClassAbility.Fury, events);
             TickAbility(hero, player.InvisibleTurns, turns => player.InvisibleTurns = turns, ClassAbility.Invisibility, events);
 
-            if (Seconds % Game.HealthRegenInterval == 0)
+            if (Seconds % Game.HealthRegenInterval == 0 && (hero.Boons & (HeroBoon.Hungry | HeroBoon.Starving)) == 0)
                 player.Heal(Game.HealthRegenAmount);
 
             var regeneration = player.EffectAmount(EffectKind.Regeneration) + (player.FuryTurns > 0 ? player.EffectAmount(EffectKind.FuryRegeneration) : 0);
@@ -417,6 +506,12 @@ public sealed partial class LiveFloor
             return;
         }
 
+        if (monster.Kind.IsTimid)
+        {
+            Flee(monster);
+            return;
+        }
+
         if (monster.IsReturning)
         {
             ReturnHome(monster);
@@ -428,13 +523,24 @@ public sealed partial class LiveFloor
             .OrderBy(hero => hero.Position.DistanceTo(monster.Position))
             .FirstOrDefault();
 
-        if (target is null || Strayed(monster) || LostSight(monster, target))
+        if (target is null || Strayed(monster))
         {
             GiveUp(monster);
             ReturnHome(monster);
             return;
         }
 
+        if (LostSight(monster, target))
+        {
+            if (Search(monster))
+                return;
+
+            GiveUp(monster);
+            ReturnHome(monster);
+            return;
+        }
+
+        monster.SearchUntil = null;
         monster.TargetId = target.Id;
         var offset = target.Position - monster.Position;
         var distance = offset.Length;
@@ -443,13 +549,43 @@ public sealed partial class LiveFloor
         if (distance > 1e-6)
             monster.Facing = offset * (1 / distance);
 
+        if (monster.Kind.IsBoss && PlayBossMove(monster, target, distance, events))
+            return;
+
         if (monster.WindupEndsAt is { } windupEnds)
         {
-            if (Time >= windupEnds)
+            if (Time >= windupEnds && monster.Kind.IsRanged)
+                Shoot(monster, target);
+            else if (Time >= windupEnds)
                 Strike(monster, target, distance <= reach + LiveRules.MonsterReachGrace, events);
 
             return;
         }
+
+        Decide(monster, target, distance, reach, events);
+
+        if (monster.Tactic == MonsterTactic.Retreat)
+        {
+            Retreat(monster, target);
+            return;
+        }
+
+        if (KeepRange(monster, target, distance, events))
+            return;
+
+        var flankSpot = monster.Tactic == MonsterTactic.Flank ? FlankSpot(monster, target, reach) : null;
+
+        if (flankSpot is { } spot && spot.DistanceTo(monster.Position) > FlankArrival && Time - (monster.FlankingSince ??= Time) < FlankPatience)
+        {
+            var toSpot = spot - monster.Position;
+            var step = Steady(monster, toSpot.Normalized());
+            monster.Facing = offset * (1 / Math.Max(distance, 1e-6));
+            MoveMonster(monster, step * Math.Min(LiveRules.MonsterSpeed(monster.Speed) * LiveRules.TickSeconds, toSpot.Length));
+            return;
+        }
+
+        if (monster.Tactic != MonsterTactic.Flank)
+            monster.FlankingSince = null;
 
         if (distance <= reach)
         {
@@ -473,6 +609,146 @@ public sealed partial class LiveFloor
         MoveMonster(monster, heading * travel);
     }
 
+    private void Decide(LiveMonster monster, LiveHero target, double distance, double reach, List<LiveEvent> events)
+    {
+        if (Time < monster.NextDecisionAt || (monster.Tactic == MonsterTactic.Retreat && Time < monster.RetreatUntil))
+            return;
+
+        if (monster.Tactic == MonsterTactic.Flank && monster.FlankingSince is { } since && Time - since < FlankPatience)
+            return;
+
+        monster.NextDecisionAt = Time + MonsterTactics.DecisionSeconds + monster.Id % 5 * 0.04;
+        var allies = 0;
+        var sleepers = 0;
+
+        foreach (var other in _monsters)
+        {
+            if (other == monster || other.IsDead || other.Kind.IsStationary || other.Kind.IsTimid)
+                continue;
+
+            if (other.IsAwake && other.TargetId == target.Id && other.Tactic != MonsterTactic.Retreat)
+                allies++;
+            else if (!other.IsAwake && other.Position.DistanceTo(monster.Position) <= MonsterTactics.CallRadius)
+                sleepers++;
+        }
+
+        var facts = new TacticFacts((double)monster.Health / monster.MaxHealth, allies, sleepers, distance, reach, monster.Kind.IsBoss, Time >= monster.RetreatReadyAt, monster.Tactic);
+        var next = MonsterTactics.Choose(facts);
+
+        if (next == MonsterTactic.Retreat && monster.Tactic != MonsterTactic.Retreat)
+        {
+            monster.RetreatUntil = Time + MonsterTactics.RetreatSeconds;
+            monster.RetreatReadyAt = Time + MonsterTactics.RetreatSeconds + MonsterTactics.RetreatCooldownSeconds;
+            Rally(monster, events);
+        }
+
+        monster.Tactic = next;
+    }
+
+    private void Rally(LiveMonster caller, List<LiveEvent> events, double radius = MonsterTactics.CallRadius)
+    {
+        foreach (var other in _monsters)
+        {
+            if (other == caller || other.IsAwake || other.IsDead || other.Kind.IsStationary || other.Kind.IsTimid
+                || other.Position.DistanceTo(caller.Position) > radius)
+                continue;
+
+            other.IsAwake = true;
+            other.AttackReadyAt = Time + LiveRules.MonsterWindupSeconds;
+            events.Add(new MonsterWoke(other.Id));
+        }
+    }
+
+    private void Retreat(LiveMonster monster, LiveHero threat)
+    {
+        var away = monster.Position - threat.Position;
+        var home = monster.Home - monster.Position;
+        var heading = (away.IsZero ? new Vector(1, 0) : away.Normalized()) * 0.7 + (home.Length > 0.5 ? home.Normalized() * 0.3 : Vector.Zero);
+        heading = heading.IsZero ? new Vector(1, 0) : heading.Normalized();
+        monster.Facing = heading;
+        MoveMonster(monster, Steady(monster, heading) * (LiveRules.MonsterSpeed(monster.Speed) * LiveRules.TickSeconds));
+    }
+
+    private const double FlankArrival = 0.45;
+    private const double FlankPatience = 2;
+    private const double FlankAngle = 1.75;
+
+    private Vector? FlankSpot(LiveMonster monster, LiveHero target, double reach)
+    {
+        LiveMonster? partner = null;
+
+        foreach (var other in _monsters)
+            if (other != monster && !other.IsDead && other.IsAwake && other.TargetId == target.Id && other.Tactic == MonsterTactic.Press
+                && (partner is null || other.Position.DistanceTo(target.Position) < partner.Position.DistanceTo(target.Position)))
+                partner = other;
+
+        if (partner is null)
+            return null;
+
+        var from = partner.Position - target.Position;
+        var angle = Math.Atan2(from.Y, from.X) + (monster.Id % 2 == 0 ? FlankAngle : -FlankAngle);
+        var spot = target.Position + new Vector(Math.Cos(angle), Math.Sin(angle)) * (reach * 0.85);
+        if (!Map.IsInside(Collision.TileOf(spot)) || Collision.HitsWall(Map, spot, monster.Radius))
+        {
+            angle = Math.Atan2(from.Y, from.X) - (monster.Id % 2 == 0 ? FlankAngle : -FlankAngle);
+            spot = target.Position + new Vector(Math.Cos(angle), Math.Sin(angle)) * (reach * 0.85);
+
+            if (!Map.IsInside(Collision.TileOf(spot)) || Collision.HitsWall(Map, spot, monster.Radius))
+                return null;
+        }
+
+        return monster.Kind.PassesThroughWalls || Collision.ClearPath(Map, monster.Position, spot, monster.Radius) ? spot : null;
+    }
+
+    private bool Search(LiveMonster monster)
+    {
+        monster.SearchUntil ??= Time + MonsterTactics.SearchSeconds;
+        monster.WindupEndsAt = null;
+
+        if (Time >= monster.SearchUntil)
+        {
+            monster.SearchUntil = null;
+            return false;
+        }
+
+        var offset = monster.LastSeenAt - monster.Position;
+        var distance = offset.Length;
+
+        if (distance <= 0.4)
+        {
+            monster.Heading = Vector.Zero;
+            return true;
+        }
+
+        var heading = Steady(monster, offset * (1 / distance));
+        monster.Facing = heading;
+        MoveMonster(monster, heading * Math.Min(LiveRules.MonsterSpeed(monster.Speed) * LiveRules.TickSeconds, distance));
+        return true;
+    }
+
+    private void Flee(LiveMonster monster)
+    {
+        var threat = _heroes
+            .Where(hero => !hero.IsDead && hero.Position.DistanceTo(monster.Position) <= LiveRules.FleeDistance)
+            .OrderBy(hero => hero.Position.DistanceTo(monster.Position))
+            .FirstOrDefault();
+
+        if (threat is null)
+        {
+            if (monster.Position.DistanceTo(monster.Home) > LiveRules.LeashDistance)
+                ReturnHome(monster);
+            else
+                monster.Heading = Vector.Zero;
+            return;
+        }
+
+        var away = monster.Position - threat.Position;
+        var distance = away.Length;
+        var heading = distance > 1e-6 ? away * (1 / distance) : new Vector(1, 0);
+        monster.Facing = heading;
+        MoveMonster(monster, heading * (LiveRules.MonsterSpeed(monster.Speed) * LiveRules.TickSeconds));
+    }
+
     private bool WithinChase(LiveMonster monster, LiveHero hero)
     {
         var limit = monster.Kind.IsBoss ? LiveRules.BossChaseDistance : LiveRules.ChaseDistance;
@@ -490,7 +766,10 @@ public sealed partial class LiveFloor
     private bool LostSight(LiveMonster monster, LiveHero target)
     {
         if (monster.TargetId != target.Id || monster.Kind.PassesThroughWalls || Sees(monster.Position, target.Position))
+        {
             monster.LastSawTarget = Time;
+            monster.LastSeenAt = target.Position;
+        }
 
         return Time - monster.LastSawTarget > LiveRules.LoseSightSeconds;
     }
@@ -502,7 +781,9 @@ public sealed partial class LiveFloor
 
         for (var step = 1; step < steps; step++)
         {
-            if (Map.GetTile(Collision.TileOf(from + offset * ((double)step / steps))) == TileType.Wall)
+            var tile = Collision.TileOf(from + offset * ((double)step / steps));
+
+            if (Map.IsInside(tile) && Map.GetTile(tile) == TileType.Wall)
                 return false;
         }
 
@@ -514,6 +795,9 @@ public sealed partial class LiveFloor
         monster.IsReturning = true;
         monster.TargetId = null;
         monster.WindupEndsAt = null;
+        monster.Tactic = MonsterTactic.Press;
+        monster.SearchUntil = null;
+        monster.PendingMove = null;
     }
 
     private bool Notices(LiveMonster monster, LiveHero hero)
@@ -558,6 +842,9 @@ public sealed partial class LiveFloor
         return (new Vector(next.X, next.Y) - monster.Position).Normalized();
     }
 
+    private AttackResult Empower(AttackResult result) =>
+        result.Missed || Might <= 1 ? result : result with { Damage = (int)Math.Round(result.Damage * Might) };
+
     private void Strike(LiveMonster monster, LiveHero hero, bool inReach, List<LiveEvent> events)
     {
         monster.WindupEndsAt = null;
@@ -566,7 +853,7 @@ public sealed partial class LiveFloor
         if (!inReach || hero.IsDead)
             return;
 
-        var result = Bulwark(hero, _damage.Calculate(monster.Stats, hero.Stats));
+        var result = Bulwark(hero, Ward(monster, hero, Empower(_damage.Calculate(monster.Stats, hero.Stats))));
 
         if (!result.Missed)
             hero.TakeDamage(result.Damage);
@@ -672,7 +959,7 @@ public sealed partial class LiveFloor
     private void MoveMonster(LiveMonster monster, Vector step)
     {
         var from = monster.Position;
-        var next = Collision.Slide(Map, from, step, monster.Radius, passesThroughWalls: monster.Kind.PassesThroughWalls);
+        var next = Collision.Slide(Map, from, step, monster.Radius, point => Collision.Touches(Map, point, monster.Radius, Map.IsDoor), monster.Kind.PassesThroughWalls);
 
         if (StepsIntoLava(monster, next))
             return;

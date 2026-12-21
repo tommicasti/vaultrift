@@ -5,7 +5,7 @@ using Vaultrift.Engine.Persistence;
 
 namespace Vaultrift.Infrastructure.Vault;
 
-public sealed record HeroSave(int Version, PlayerSnapshot Player, IReadOnlyList<Difficulty> Played, long PlaySeconds = 0, int Falls = 0)
+public sealed record HeroSave(int Version, PlayerSnapshot Player, IReadOnlyList<Difficulty> Played, long PlaySeconds = 0, int Falls = 0, HeroLook? Look = null)
 {
     public const int CurrentVersion = 1;
 

@@ -1,6 +1,6 @@
 import type { Object3D } from 'three'
 import type { ItemCategory, ItemInfo, Rarity } from '../api/types'
-import { buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
+import { buildDeer, buildRat, buildRatKing, buildScorpion, buildSpider, buildSpiderQueen } from './creatures'
 import animationsUrl from '../assets/models/animations.glb?url'
 import dungeonUrl from '../assets/models/dungeon.glb?url'
 import berserkerUrl from '../assets/models/hero-berserker.glb?url'
@@ -128,6 +128,7 @@ const skeletonLooks: Record<string, [SkeletonBody, string, number, string?, stri
 const builtLooks: Record<string, [() => Object3D, number]> = {
   spider: [buildSpider, 2.1],
   rat: [buildRat, 1.9],
+  deer: [buildDeer, 2.2],
   'rat-king': [buildRatKing, 5.2],
   'spider-queen': [buildSpiderQueen, 4.4],
   'dune-scorpion': [buildScorpion, 4.4],
@@ -148,6 +149,7 @@ const creatureLooks: Record<string, [string, number, string?, boolean?]> = {
   ghost: ['ghost-skull', 2.3],
   cyclops: ['cute-cyclops', 3],
   crab: ['cute-crab', 2.1],
+  'sand-crab': ['cute-crab', 1.5, '#f0b878'],
   sporeling: ['mushnub', 1.6],
   drakeling: ['dragon', 1.9],
   salamander: ['dino', 2.2, '#ff8a5a'],
@@ -206,25 +208,50 @@ type RarityTier = 0 | 1 | 2 | 3
 
 const rarityTiers: Record<Rarity, RarityTier> = { Common: 0, Rare: 1, Epic: 2, Legendary: 3, Exotic: 3, Platinum: 3 }
 
-type Variants = [string, string, string, string]
+type Pool = [string[], string[], string[], string[]]
 
-const oneHanded: Partial<Record<ItemCategory, Variants>> = {
-  Sword: ['sword-b', 'sword', 'sword-c', 'sword-d'],
-  Axe: ['axe-a', 'axe', 'axe-c', 'axe-c'],
-  Dagger: ['dagger', 'dagger', 'dagger-a', 'dagger-b'],
-  Spear: ['spear-a', 'spear-a', 'spear-a', 'halberd'],
-  Staff: ['staff', 'staff', 'staff-b', 'staff-b'],
-  Bow: ['bow', 'bow', 'bow', 'bow'],
-  Shield: ['shield-a', 'shield', 'shield-b', 'shield-c'],
+const oneHanded: Partial<Record<ItemCategory, Pool>> = {
+  Sword: [['sword-b'], ['sword'], ['sword-c', 'skeleton-blade'], ['sword-d']],
+  Axe: [['axe-a'], ['axe'], ['axe-c', 'skeleton-axe'], ['axe-c', 'skeleton-axe']],
+  Dagger: [['dagger'], ['dagger'], ['dagger-a'], ['dagger-b']],
+  Spear: [['spear-a'], ['spear-a'], ['spear-a'], ['halberd']],
+  Staff: [['staff'], ['staff'], ['staff-b', 'skeleton-staff'], ['staff-b', 'skeleton-staff']],
+  Bow: [['bow'], ['bow'], ['bow'], ['bow']],
+  Shield: [['shield-a', 'shield-square'], ['shield', 'shield-square'], ['shield-b', 'skeleton-shield'], ['shield-c', 'skeleton-shield']],
 }
 
-const twoHanded: Partial<Record<ItemCategory, Variants>> = {
-  Sword: ['sword-2h', 'sword-2h', 'sword-e', 'sword-e'],
-  Axe: ['axe-2h', 'axe-2h', 'axe-b', 'axe-b'],
+const twoHanded: Partial<Record<ItemCategory, Pool>> = {
+  Sword: [['sword-2h'], ['sword-2h'], ['sword-e'], ['sword-e']],
+  Axe: [['axe-2h'], ['axe-2h'], ['axe-b'], ['axe-b']],
 }
 
-function variantOf(item: ItemInfo, table: Partial<Record<ItemCategory, Variants>>): string | undefined {
-  return table[item.category]?.[rarityTiers[item.rarity] ?? 0]
+const wandWords = /\b(wand|rod)\b/i
+
+function pick(id: string | undefined, pool: string[]): string {
+  if (!id || pool.length === 1) return pool[0]
+  let hash = 0
+  for (const char of id) hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0
+  return pool[(hash >>> 0) % pool.length]
+}
+
+const chosenModels: Record<string, string> = {
+  'shield-buckler': 'shield',
+  'shield-round': 'skeleton-shield',
+  'shield-kite': 'shield-b',
+  'shield-spiked': 'skeleton-shield',
+  'shield-tower': 'shield-square',
+  'shield-warden': 'shield-a',
+  'shield-dawnwall': 'shield-c',
+  'shield-mirrorwall': 'shield-b',
+  'shield-stormguard': 'shield-square',
+  'staff-echo': 'skeleton-staff',
+}
+
+function variantOf(item: ItemInfo, table: Partial<Record<ItemCategory, Pool>>): string | undefined {
+  if (item.id && item.id in chosenModels && table === oneHanded) return chosenModels[item.id]
+  if (item.category === 'Staff' && item.name && wandWords.test(item.name) && table === oneHanded) return 'wand'
+  const pool = table[item.category]?.[rarityTiers[item.rarity] ?? 0]
+  return pool ? pick(item.id, pool) : undefined
 }
 
 export function weaponModel(item: ItemInfo | undefined): string | undefined {

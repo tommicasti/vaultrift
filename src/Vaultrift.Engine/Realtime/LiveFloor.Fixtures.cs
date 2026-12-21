@@ -108,6 +108,18 @@ public sealed partial class LiveFloor
     public bool IsAtTotem(int heroId) =>
         Totem is { } totem && HeroById(heroId) is { IsDead: false } hero && Near(hero, totem.Tile, LiveRules.FixtureReach);
 
+    public int Bounty(int heroId, int coins, int experience)
+    {
+        if (HeroById(heroId) is not { } hero)
+            return 0;
+
+        var before = hero.Player.Level;
+        hero.Player.GainCoins(coins);
+        hero.Player.GainExperience(experience);
+        hero.Touch();
+        return hero.Player.Level - before;
+    }
+
     public int SellPrice(InventoryEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);

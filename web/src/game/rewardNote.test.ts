@@ -3,9 +3,9 @@ import { rewardNote } from './rewardNote'
 
 describe('rewardNote', () => {
   it('tells a new dragon weapon apart from a reforged one', () => {
-    expect(rewardNote('New', 'Zanne del Drago', false)).toBe('The Custode leaves you Zanne del Drago.')
-    expect(rewardNote('Reforged', 'Zanne del Drago II', false)).toContain('it is now Zanne del Drago II')
-    expect(rewardNote('Reforged', 'Arco del Drago II', true)).toContain('in your deposit')
+    expect(rewardNote('New', 'Dragon Fangs', false)).toBe('The Custode leaves you Dragon Fangs.')
+    expect(rewardNote('Reforged', 'Dragon Fangs II', false)).toContain('it is now Dragon Fangs II')
+    expect(rewardNote('Reforged', 'Dragon Bow II', true)).toContain('in your deposit')
   })
 
   it('explains why a legendary comes instead of the dragon weapon', () => {
@@ -13,6 +13,6 @@ describe('rewardNote', () => {
   })
 
   it('reads old events without a kind as a new weapon', () => {
-    expect(rewardNote(undefined, 'Lama del Drago', true)).toContain('waits in the deposit')
+    expect(rewardNote(undefined, 'Dragon Blade', true)).toContain('waits in the deposit')
   })
 })

@@ -356,6 +356,7 @@ public static class GameMapper
         PotionDefinition => "Potion",
         ScrollDefinition => "Scroll",
         RuneDefinition => "Rune",
+        MaterialDefinition material => material.Kind.ToString(),
         _ => throw new ArgumentOutOfRangeException(nameof(item), item.GetType().Name, "Unknown item type.")
     };
 
@@ -371,6 +372,9 @@ public static class GameMapper
         TileType.CurrentDown => 'v',
         TileType.CurrentLeft => '<',
         TileType.CurrentRight => '>',
+        TileType.Veil => 'F',
+        TileType.Structure => 'B',
+        TileType.Door => 'D',
         _ => '.'
     };
 

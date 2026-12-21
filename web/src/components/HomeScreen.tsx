@@ -3,12 +3,15 @@ import { DepositScreen } from './DepositScreen'
 import { PlayersScreen } from './PlayersScreen'
 import type { AccountInfo } from '../api/accountApi'
 import type { Difficulty } from '../api/types'
-import type { VaultHero, VaultWorld, WorldPace } from '../api/vaultApi'
+import type { HeroLookRequest, VaultHero, VaultOverworld, VaultWorld, WorldPace } from '../api/vaultApi'
 import { biomeNames } from '../game/biomes'
 import { classLabel } from '../game/heroNames'
+import { defaultLook, type HeroLook, lookCode, parseLook, randomLook } from '../scene3d/heroHead'
 import { biomeIds } from '../scene3d/models'
 import { AccountPanel } from './AccountPanel'
 import { ClassSelect } from './ClassSelect'
+import { LookEditor } from './LookEditor'
+import { OverworldPicker } from './OverworldPicker'
 import './home.css'
 
 const HomeBackdrop = lazy(() => import('../scene3d/HomeBackdrop'))
@@ -80,12 +83,17 @@ interface HomeScreenProps {
   notice: string | null
   onSignedIn: (account: AccountInfo) => void
   onSignOut: () => void
-  onNewHero: (classId: string, name: string) => Promise<string | null>
+  onNewHero: (classId: string, name: string, look?: HeroLookRequest) => Promise<string | null>
+  onRestyleHero: (hero: VaultHero, look: HeroLookRequest) => Promise<boolean>
   onForgetHero: (hero: VaultHero) => void
   onPlay: (hero: VaultHero, world: VaultWorld, shared: boolean) => void
   onNewWorld: (hero: VaultHero, difficulty: Difficulty, shared: boolean, pace: WorldPace) => void
   onForgetWorld: (world: VaultWorld) => void
   onJoin: (hero: VaultHero, code: string) => void
+  overworlds: VaultOverworld[]
+  onPlayOverworld: (hero: VaultHero, world: VaultOverworld, shared: boolean) => void
+  onNewOverworld: (hero: VaultHero, seed: string, shared: boolean) => void
+  onForgetOverworld: (world: VaultOverworld) => void
 }
 
 export function HomeScreen(props: HomeScreenProps) {
@@ -93,7 +101,11 @@ export function HomeScreen(props: HomeScreenProps) {
   const [tab, setTab] = useState<HomeTab>(() => (load(tabKey) === 'coop' ? 'coop' : 'solo'))
   const [chosenId, setChosenId] = useState<string | null>(() => load(heroKey))
   const [creating, setCreating] = useState(false)
+  const [createStep, setCreateStep] = useState<'look' | 'class'>('look')
+  const [restyling, setRestyling] = useState(false)
+  const [draftLook, setDraftLook] = useState<HeroLook>(defaultLook)
   const [choosingWorld, setChoosingWorld] = useState(false)
+  const [choosingOverworld, setChoosingOverworld] = useState(false)
   const [depositOpen, setDepositOpen] = useState(false)
   const [playersOpen, setPlayersOpen] = useState(false)
   const [listOpen, setListOpen] = useState(false)
@@ -104,6 +116,8 @@ export function HomeScreen(props: HomeScreenProps) {
   const index = hero ? heroes.indexOf(hero) : -1
   const shownClass = (creating && previewClass) || hero?.classId || defaultClass
   const shownGear = creating || !hero ? [] : hero.gear
+  const shownLook = creating || restyling ? lookCode(draftLook) : hero?.look
+  const closeUp = (creating && createStep === 'look') || restyling
   const shared = tab === 'coop'
 
   function chooseTab(next: HomeTab) {
@@ -118,7 +132,19 @@ export function HomeScreen(props: HomeScreenProps) {
 
   function closeCreation() {
     setCreating(false)
+    setCreateStep('look')
     setPreviewClass(null)
+  }
+
+  function startCreation() {
+    setDraftLook(randomLook())
+    setCreateStep('look')
+    setCreating(true)
+  }
+
+  function startRestyle(chosen: VaultHero) {
+    setDraftLook(parseLook(chosen.look) ?? defaultLook)
+    setRestyling(true)
   }
 
   function step(by: number) {
@@ -129,7 +155,7 @@ export function HomeScreen(props: HomeScreenProps) {
   return (
     <main className="home">
       <Suspense fallback={null}>
-        <HomeBackdrop biome={biome} classId={shownClass} gear={shownGear} />
+        <HomeBackdrop biome={biome} classId={shownClass} gear={shownGear} look={shownLook} closeUp={closeUp} />
       </Suspense>
       <div className="home-shade" />
       <header className="home-top">
@@ -179,15 +205,24 @@ export function HomeScreen(props: HomeScreenProps) {
                   Continue
                   <span className="home-world">{worlds.length === 0 ? 'Start a new world' : worlds.length === 1 ? '1 world' : `${worlds.length} worlds`}</span>
                 </button>
+                <button className="home-play home-overworld" disabled={busy || hero.inWorld} onClick={() => setChoosingOverworld(true)}>
+                  Open world
+                  <span className="home-world">{props.overworlds.length === 0 ? 'Explore a whole land' : props.overworlds.length === 1 ? '1 open world' : `${props.overworlds.length} open worlds`}</span>
+                </button>
               </div>
             )}
 
-            {tab === 'coop' && <CoopActions hero={hero} busy={busy} onHost={() => setChoosingWorld(true)} onJoin={props.onJoin} />}
+            {tab === 'coop' && <CoopActions hero={hero} busy={busy} onHost={() => setChoosingWorld(true)} onHostOpen={() => setChoosingOverworld(true)} onJoin={props.onJoin} />}
 
             <div className="home-secondary">
-              <button className="home-new" disabled={busy} onClick={() => setCreating(true)}>
+              <button className="home-new" disabled={busy} onClick={startCreation}>
                 + New hero
               </button>
+              {hero && (
+                <button className="home-new" disabled={busy || hero.inWorld} onClick={() => startRestyle(hero)}>
+                  Appearance
+                </button>
+              )}
               {hero && (
                 <button className="home-new" disabled={busy} onClick={() => setDepositOpen(true)}>
                   Gear &amp; deposit
@@ -222,6 +257,25 @@ export function HomeScreen(props: HomeScreenProps) {
             />
           )}
 
+          {choosingOverworld && hero && (
+            <OverworldPicker
+              hero={hero}
+              worlds={props.overworlds}
+              shared={shared}
+              busy={busy}
+              onClose={() => setChoosingOverworld(false)}
+              onPlay={world => {
+                setChoosingOverworld(false)
+                props.onPlayOverworld(hero, world, shared)
+              }}
+              onNew={seed => {
+                setChoosingOverworld(false)
+                props.onNewOverworld(hero, seed, shared)
+              }}
+              onForget={props.onForgetOverworld}
+            />
+          )}
+
           {depositOpen && hero && <DepositScreen hero={hero} onClose={() => setDepositOpen(false)} />}
           {playersOpen && <PlayersScreen onClose={() => setPlayersOpen(false)} />}
           {listOpen && (
@@ -236,22 +290,61 @@ export function HomeScreen(props: HomeScreenProps) {
             />
           )}
 
-          {creating && (
+          {creating && createStep === 'look' && (
+            <div className="home-create home-look" role="dialog" aria-label="New hero">
+              <div className="home-create-head">
+                <h2>Shape your hero</h2>
+                <button onClick={closeCreation}>Cancel</button>
+              </div>
+              <p className="label">1 of 2 · Face, hair and colours. Then the name and the class.</p>
+              <LookEditor look={draftLook} onChange={setDraftLook} />
+              <button className="primary home-look-next" onClick={() => setCreateStep('class')}>
+                Next: name and class ▶
+              </button>
+            </div>
+          )}
+
+          {creating && createStep === 'class' && (
             <div className="home-create" role="dialog" aria-label="New hero">
               <div className="home-create-head">
-                <h2>A new hero</h2>
+                <button onClick={() => setCreateStep('look')}>◀ Look</button>
+                <h2>Name and class</h2>
                 <button onClick={closeCreation}>Cancel</button>
               </div>
               <ClassSelect
                 disabled={busy}
+                look={lookCode(draftLook)}
                 onPreview={setPreviewClass}
                 onChoose={(classId, name) => {
+                  const look = draftLook
                   closeCreation()
-                  void props.onNewHero(classId, name).then(id => {
+                  void props.onNewHero(classId, name, look).then(id => {
                     if (id) chooseHeroId(id)
                   })
                 }}
               />
+            </div>
+          )}
+
+          {restyling && hero && (
+            <div className="home-create home-look" role="dialog" aria-label="Appearance">
+              <div className="home-create-head">
+                <h2>{hero.name}'s look</h2>
+                <button onClick={() => setRestyling(false)}>Cancel</button>
+              </div>
+              <LookEditor look={draftLook} onChange={setDraftLook} />
+              <button
+                className="primary home-look-next"
+                disabled={busy}
+                onClick={() => {
+                  const look = draftLook
+                  void props.onRestyleHero(hero, look).then(done => {
+                    if (done) setRestyling(false)
+                  })
+                }}
+              >
+                Save look
+              </button>
             </div>
           )}
         </>
@@ -491,10 +584,11 @@ interface CoopActionsProps {
   hero: VaultHero | null
   busy: boolean
   onHost: () => void
+  onHostOpen: () => void
   onJoin: (hero: VaultHero, code: string) => void
 }
 
-function CoopActions({ hero, busy, onHost, onJoin }: CoopActionsProps) {
+function CoopActions({ hero, busy, onHost, onHostOpen, onJoin }: CoopActionsProps) {
   const [code, setCode] = useState('')
   const cleanCode = code.replace(/[^a-z0-9]/gi, '').toUpperCase()
   const blocked = busy || !hero || hero.inWorld
@@ -505,6 +599,9 @@ function CoopActions({ hero, busy, onHost, onJoin }: CoopActionsProps) {
       {!hero && <p className="home-refusal">Create a hero to play together.</p>}
       <button className="primary home-play" disabled={blocked} onClick={onHost}>
         Host a world
+      </button>
+      <button className="home-play home-overworld" disabled={blocked} onClick={onHostOpen}>
+        Host an open world
       </button>
       <form
         className="code-form-row"

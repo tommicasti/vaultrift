@@ -103,6 +103,43 @@ public sealed partial class LiveFloor
 
     private bool ItemOn(Position tile) => _items.Any(item => item.Tile == tile) || _graves.Any(grave => grave.Tile == tile);
 
+    public void Reshape(IReadOnlyList<Position> tiles, TileType tile)
+    {
+        ArgumentNullException.ThrowIfNull(tiles);
+
+        if (tiles.Count > 0)
+            ChangeTiles(tiles, tile, null, _pending);
+    }
+
+    public bool Drop(Position at, ItemInstance item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+
+        if (DropSpot(at) is not { } spot)
+            return false;
+
+        _items.Add(new LiveItem(_nextItemId++, spot, item));
+        ItemsVersion++;
+        return true;
+    }
+
+    public TilesChanged? ReplaceTiles(TileType from, TileType to)
+    {
+        var tiles = new List<Position>();
+
+        for (var y = 0; y < Map.Height; y++)
+            for (var x = 0; x < Map.Width; x++)
+                if (Map.GetTile(new Position(x, y)) == from)
+                    tiles.Add(new Position(x, y));
+
+        if (tiles.Count == 0)
+            return null;
+
+        var events = new List<LiveEvent>();
+        ChangeTiles(tiles, to, null, events);
+        return (TilesChanged)events[0];
+    }
+
     private void ChangeTiles(IReadOnlyList<Position> tiles, TileType tile, int? monsterId, List<LiveEvent> events)
     {
         if (tiles.Count == 0)

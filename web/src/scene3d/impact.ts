@@ -1,4 +1,4 @@
-import { Color, type MeshStandardMaterial } from 'three'
+import { Color, type MeshStandardMaterial, type MeshToonMaterial } from 'three'
 
 export interface Impact {
   id: number
@@ -11,7 +11,7 @@ export interface Impact {
 }
 
 export interface Glowing {
-  material: MeshStandardMaterial
+  material: MeshStandardMaterial | MeshToonMaterial
   emissive: Color
   intensity: number
 }

@@ -17,8 +17,9 @@ public sealed class HeroSession
     private readonly HashSet<Difficulty> _played;
     private DateTimeOffset _lastPlayed;
 
-    private HeroSession(Guid id, Guid accountId, PlayerSnapshot player, IEnumerable<Difficulty> played, long playSeconds, int falls, DateTimeOffset createdAt)
+    private HeroSession(Guid id, Guid accountId, PlayerSnapshot player, IEnumerable<Difficulty> played, long playSeconds, int falls, DateTimeOffset createdAt, HeroLook? look = null)
     {
+        Look = look;
         Id = id;
         AccountId = accountId;
         CreatedAt = createdAt;
@@ -47,12 +48,25 @@ public sealed class HeroSession
 
     public int Falls { get; private set; }
 
+    public HeroLook? Look { get; private set; }
+
     public IReadOnlyCollection<Difficulty> Played => _played;
 
-    public static HeroSession Create(Guid id, Guid accountId, ClassDefinition playerClass, string? name, DateTimeOffset now)
+    public static HeroSession Create(Guid id, Guid accountId, ClassDefinition playerClass, string? name, DateTimeOffset now, HeroLook? look = null)
     {
         ArgumentNullException.ThrowIfNull(playerClass);
-        return new HeroSession(id, accountId, VaultDungeon.CreateHero(playerClass, name).Capture(), [], 0, 0, now);
+        return new HeroSession(id, accountId, VaultDungeon.CreateHero(playerClass, name).Capture(), [], 0, 0, now, look is { IsValid: true } ? look : null);
+    }
+
+    public bool Restyle(HeroLook look)
+    {
+        ArgumentNullException.ThrowIfNull(look);
+
+        if (!look.IsValid)
+            return false;
+
+        Look = look;
+        return true;
     }
 
     public static HeroSession FromSnapshot(Guid id, Guid accountId, PlayerSnapshot player, IEnumerable<Difficulty> played, long playSeconds, DateTimeOffset createdAt)
@@ -70,11 +84,11 @@ public sealed class HeroSession
             throw new ArgumentException("The entry is not a hero.", nameof(entry));
 
         var save = HeroSave.FromJson(entry.Data);
-        return new HeroSession(entry.Id, entry.AccountId, save.Player, save.Played, save.PlaySeconds, save.Falls, entry.CreatedAt);
+        return new HeroSession(entry.Id, entry.AccountId, save.Player, save.Played, save.PlaySeconds, save.Falls, entry.CreatedAt, save.Look is { IsValid: true } ? save.Look : null);
     }
 
     public VaultEntry ToEntry(DateTimeOffset now) =>
-        new(Id, AccountId, VaultKind.Hero, new HeroSave(HeroSave.CurrentVersion, Player.Capture(), [.. _played.Order()], PlaySeconds, Falls).ToJson(), CreatedAt, now);
+        new(Id, AccountId, VaultKind.Hero, new HeroSave(HeroSave.CurrentVersion, Player.Capture(), [.. _played.Order()], PlaySeconds, Falls, Look).ToJson(), CreatedAt, now);
 
     public void MarkPlayed(Difficulty difficulty) => _played.Add(difficulty);
 

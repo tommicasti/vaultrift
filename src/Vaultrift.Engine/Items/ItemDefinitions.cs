@@ -83,3 +83,21 @@ public sealed record RuneDefinition(
     Element Element,
     string? Description = null)
     : ItemDefinition(Id, Name, Rarity, Description);
+
+public sealed record MaterialDefinition(
+    string Id,
+    string Name,
+    Rarity Rarity,
+    MaterialKind Kind,
+    string? Description = null)
+    : ItemDefinition(Id, Name, Rarity, Description);
+
+public enum MaterialKind
+{
+    Offering,
+    Relic,
+    Trophy,
+    Resource,
+    Tool,
+    Food
+}

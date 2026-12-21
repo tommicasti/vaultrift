@@ -25,7 +25,7 @@ public static class ItemPrices
             _ => throw new ArgumentOutOfRangeException(nameof(item), item.Rarity, "Unknown rarity.")
         };
 
-        if (item is PotionDefinition or ScrollDefinition or RuneDefinition)
+        if (item is PotionDefinition or ScrollDefinition or RuneDefinition or MaterialDefinition)
             value /= ConsumableDivisor;
 
         return (int)Math.Round(value * FloorFactor(floor), MidpointRounding.AwayFromZero);

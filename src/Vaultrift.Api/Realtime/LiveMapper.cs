@@ -15,6 +15,24 @@ public static class LiveMapper
     public static LiveWelcome Welcome(WorldSession world, HeroSession session, LiveFloor floor, LiveHero hero, string roomCode, bool isHost, bool isShared, IReadOnlyList<LivePartyMember> party, string resumeToken)
     {
         ArgumentNullException.ThrowIfNull(world);
+
+        return Welcome(world.Id, HeroState(world, session, floor, hero), session, floor, hero, roomCode, isHost, isShared, party, resumeToken);
+    }
+
+    public static LiveWelcome Welcome(
+        Guid worldId,
+        LiveHeroState heroState,
+        HeroSession session,
+        LiveFloor floor,
+        LiveHero hero,
+        string roomCode,
+        bool isHost,
+        bool isShared,
+        IReadOnlyList<LivePartyMember> party,
+        string resumeToken,
+        LiveOverworldView? overworld = null)
+    {
+        ArgumentNullException.ThrowIfNull(heroState);
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(floor);
         ArgumentNullException.ThrowIfNull(hero);
@@ -31,7 +49,7 @@ public static class LiveMapper
             LiveRules.TicksPerSecond,
             LiveRules.MonsterWindupSeconds,
             LiveRules.HeroRadius + LiveRules.MonsterReach,
-            HeroState(world, session, floor, hero),
+            heroState,
             Items(floor),
             roomCode,
             isHost,
@@ -39,7 +57,7 @@ public static class LiveMapper
             party,
             floor.Chests.Select(chest => new LiveChestView(chest.Id, chest.Tile.X, chest.Tile.Y)).ToList(),
             floor.Stairs is { } stairs ? new LiveStairsView(stairs.X, stairs.Y, floor.StairsOpen) : null,
-            world.Id,
+            worldId,
             isShared,
             LiveRules.HeroSpeed(hero.Speed),
             LiveRules.HeroRadius,
@@ -47,12 +65,43 @@ public static class LiveMapper
             LiveRules.SprintFactor,
             LiveRules.CurrentSpeed,
             LiveRules.FixtureRadius,
-            RoomHub.Protocol);
+            RoomHub.Protocol,
+            overworld);
     }
 
     public static LiveHeroState HeroState(WorldSession world, HeroSession session, LiveFloor floor, LiveHero hero)
     {
         ArgumentNullException.ThrowIfNull(world);
+        ArgumentNullException.ThrowIfNull(session);
+        ArgumentNullException.ThrowIfNull(floor);
+        ArgumentNullException.ThrowIfNull(hero);
+
+        var waystone = floor.Waystone is { } stone
+            ? new WaystoneResponse(
+                stone.X,
+                stone.Y,
+                floor.IsAtWaystone(hero.Id),
+                Enumerable.Range(1, Math.Min(world.DeepestFloor, LiveArena.LastFloor))
+                    .Where(number => number != floor.FloorNumber)
+                    .Select(number => new DestinationResponse(number, world.BiomeOf(number), world.IsCleared(number), world.Graves.Any(grave => grave.Floor == number && grave.Owner == session.Id)))
+                    .ToList())
+            : null;
+
+        return HeroState(session, floor, hero, floor.FloorNumber, Math.Min(world.FloorCount, LiveArena.LastFloor), world.Difficulty, world.DeepestFloor, world.IsConquered, waystone);
+    }
+
+    public static LiveHeroState HeroState(
+        HeroSession session,
+        LiveFloor floor,
+        LiveHero hero,
+        int floorNumber,
+        int floorCount,
+        Difficulty difficulty,
+        int deepestFloor,
+        bool isConquered,
+        WaystoneResponse? waystone,
+        LiveOverworldHero? overworld = null)
+    {
         ArgumentNullException.ThrowIfNull(session);
         ArgumentNullException.ThrowIfNull(floor);
         ArgumentNullException.ThrowIfNull(hero);
@@ -65,12 +114,12 @@ public static class LiveMapper
             state.Player,
             state.Inventory.Select(entry => entry with { SellPrice = prices.GetValueOrDefault(entry.Id) }).ToList(),
             state.InventoryCapacity,
-            floor.FloorNumber,
-            Math.Min(world.FloorCount, LiveArena.LastFloor),
-            world.Difficulty,
+            floorNumber,
+            floorCount,
+            difficulty,
             hero.Deaths,
-            world.DeepestFloor,
-            world.IsConquered,
+            deepestFloor,
+            isConquered,
             floor.Merchant is { } merchant
                 ? new MerchantResponse(
                     merchant.Position.X,
@@ -80,20 +129,12 @@ public static class LiveMapper
                     player.Inventory.CanExpand ? Merchant.UpgradePrice(player.Inventory) : null,
                     Inventory.ExpansionSize)
                 : null,
-            floor.Waystone is { } waystone
-                ? new WaystoneResponse(
-                    waystone.X,
-                    waystone.Y,
-                    floor.IsAtWaystone(hero.Id),
-                    Enumerable.Range(1, Math.Min(world.DeepestFloor, LiveArena.LastFloor))
-                        .Where(number => number != floor.FloorNumber)
-                        .Select(number => new DestinationResponse(number, world.BiomeOf(number), world.IsCleared(number), world.Graves.Any(grave => grave.Floor == number && grave.Owner == session.Id)))
-                        .ToList())
-                : null,
+            waystone,
             floor.Totem is { } totem
                 ? new TotemResponse(totem.Tile.X, totem.Tile.Y, floor.IsAtTotem(hero.Id), totem.Price, totem.Boss.Kind.Name, totem.Boss.Kind.Id)
                 : null,
-            floor.Graves.Select(grave => new LiveGraveView(grave.Id, grave.Tile.X, grave.Tile.Y, grave.Count, grave.OwnerName, grave.Owner == session.Id)).ToList());
+            floor.Graves.Select(grave => new LiveGraveView(grave.Id, grave.Tile.X, grave.Tile.Y, grave.Count, grave.OwnerName, grave.Owner == session.Id)).ToList(),
+            overworld);
     }
 
     public static IReadOnlyList<LiveItemView> Items(LiveFloor floor) =>
@@ -138,7 +179,8 @@ public static class LiveMapper
             hero.Player.IsInvisible,
             hero.Player.BulwarkTurns > 0,
             hero.Player.FuryTurns > 0,
-            hero.IsAway);
+            hero.IsAway,
+            hero.Look);
     }
 
     private static LiveProjectileView ToView(LiveProjectile projectile) =>
@@ -168,7 +210,8 @@ public static class LiveMapper
             monster.IsAwake,
             monster.IsMoving,
             monster.IsBurning,
-            floor.IsFrozen(monster));
+            floor.IsFrozen(monster),
+            monster.IsEnraged);
 
     private static LiveEventView ToView(LiveEvent liveEvent) => liveEvent switch
     {
@@ -207,6 +250,9 @@ public static class LiveMapper
         LiveBossPhaseChanged phase => new LiveEventView("BossPhaseChanged", MonsterId: phase.MonsterId, Ability: phase.Power.ToString(), Phase: phase.Phase),
         TilesChanged changed => new LiveEventView("TilesChanged", MonsterId: changed.MonsterId, Tiles: changed.Tiles.Select(tile => new[] { tile.X, tile.Y }).ToList(), Tile: DungeonMap.SymbolOf(changed.Tile).ToString()),
         HeroPulled pulled => new LiveEventView("HeroPulled", pulled.HeroId, pulled.MonsterId),
+        BossMoveTelegraphed telegraph => new LiveEventView("BossMoveTelegraphed", MonsterId: telegraph.MonsterId, Ability: telegraph.Move.ToString(), X: Round(telegraph.FromX), Y: Round(telegraph.FromY), Radius: telegraph.Radius, ToX: Round(telegraph.ToX), ToY: Round(telegraph.ToY), Seconds: telegraph.Seconds),
+        BossMoveLanded landed => new LiveEventView("BossMoveLanded", MonsterId: landed.MonsterId, Ability: landed.Move.ToString(), X: Round(landed.X), Y: Round(landed.Y)),
+        BossEnraged enraged => new LiveEventView("BossEnraged", MonsterId: enraged.MonsterId),
         HeroBlownAway blown => new LiveEventView("HeroBlownAway", blown.HeroId, blown.MonsterId, blown.Damage, Element: Element.Wind),
         HeroShardHit shard => new LiveEventView("HeroShardHit", shard.HeroId, shard.MonsterId, shard.Damage),
         HeroScorched scorched => new LiveEventView("HeroScorched", scorched.HeroId, Amount: scorched.Damage, Element: Element.Fire),

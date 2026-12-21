@@ -198,81 +198,6 @@ export function buildBow(): Object3D {
   return holder
 }
 
-export function buildItem(category: string, color: string): Object3D {
-  const item = new Group()
-  switch (category) {
-    case 'Potion': {
-      item.add(place(blob(0.28, color), 0, 0.28, 0))
-      item.add(place(new Mesh(new CylinderGeometry(0.08, 0.1, 0.22, 6), material('#d8e8f0')), 0, 0.6, 0))
-      item.add(place(new Mesh(new CylinderGeometry(0.09, 0.09, 0.08, 6), material('#8a5a2a')), 0, 0.74, 0))
-      break
-    }
-    case 'Scroll': {
-      const sheet = new Mesh(new BoxGeometry(0.62, 0.04, 0.5), material('#f2e2b8'))
-      sheet.rotation.x = -0.5
-      item.add(place(sheet, 0, 0.32, 0))
-      for (const side of [-1, 1]) {
-        const roll = new Mesh(new CylinderGeometry(0.07, 0.07, 0.7, 8), material('#e0cc98'))
-        roll.rotation.z = Math.PI / 2
-        item.add(place(roll, 0, 0.32 + side * 0.12, side * 0.22))
-      }
-      const seal = new Mesh(new OctahedronGeometry(0.09, 0), material(color))
-      item.add(place(seal, 0, 0.36, 0.03))
-      item.add(place(new Mesh(new TorusGeometry(0.075, 0.02, 4, 10), material('#c84a3a')), 0.26, 0.2, 0.22))
-      break
-    }
-    case 'Rune': {
-      const slab = new Mesh(new BoxGeometry(0.42, 0.56, 0.12), material('#6a6878'))
-      item.add(place(slab, 0, 0.34, 0))
-      const glyph = new Mesh(new OctahedronGeometry(0.13, 0), material(color))
-      glyph.scale.set(1, 1.4, 0.4)
-      item.add(place(glyph, 0, 0.36, 0.07))
-      break
-    }
-    case 'Ring': {
-      const band = new Mesh(new TorusGeometry(0.25, 0.06, 6, 16), material('#f2c23a'))
-      item.add(place(band, 0, 0.35, 0))
-      item.add(place(blob(0.09, color, 0), 0, 0.62, 0))
-      break
-    }
-    case 'Head': {
-      const helmet = new Mesh(new SphereGeometry(0.34, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), material('#a8acb4'))
-      item.add(place(helmet, 0, 0.05, 0))
-      item.add(place(new Mesh(new ConeGeometry(0.06, 0.25, 4), material(color)), 0, 0.45, 0))
-      break
-    }
-    case 'Body': {
-      const plate = place(blob(0.32, '#a8acb4', 0), 0, 0.35, 0)
-      plate.scale.set(1.1, 1.2, 0.6)
-      item.add(plate, place(blob(0.1, color, 0), 0, 0.45, 0.17))
-      break
-    }
-    case 'Feet':
-      for (const side of [-1, 1]) {
-        item.add(place(new Mesh(new CylinderGeometry(0.1, 0.11, 0.3, 6), material('#6a4a2a')), 0.14 * side, 0.2, 0))
-        item.add(place(blob(0.12, '#5a3a1a', 0), 0.14 * side, 0.08, 0.1))
-      }
-      break
-    case 'Cloak':
-      item.add(place(new Mesh(new ConeGeometry(0.35, 0.7, 7), material(color)), 0, 0.35, 0))
-      break
-    case 'Necklace': {
-      item.add(place(new Mesh(new TorusGeometry(0.28, 0.035, 5, 18), material('#f2c23a')), 0, 0.55, 0))
-      item.add(place(blob(0.11, '#4fd86a', 0), 0, 0.22, 0))
-      break
-    }
-    case 'ClassMod': {
-      const book = place(new Mesh(new CylinderGeometry(0.3, 0.3, 0.12, 4), material('#6a3a8a')), 0, 0.12, 0)
-      book.rotation.y = Math.PI / 4
-      item.add(book, place(blob(0.08, color, 0), 0, 0.2, 0))
-      break
-    }
-    default:
-      item.add(place(new Mesh(new OctahedronGeometry(0.42, 0), material(color)), 0, 0.45, 0))
-  }
-  return item
-}
-
 export function buildStairs(): Object3D {
   const stairs = new Group()
   const pit = new Mesh(new BoxGeometry(3.9, 3, 3.9), material('#050308'))
@@ -392,4 +317,55 @@ export function buildRat(): Object3D {
 
 export function buildRatKing(): Object3D {
   return ratBody({ fur: '#4a3e3a', belly: '#8a7a70', skin: '#c88a8a', eyes: '#ff3a2a', royal: true })
+}
+
+export function buildDeer(): Object3D {
+  const deer = new Group()
+  const coat = '#b4743e'
+  const pale = '#f0dcc0'
+  const hoof = '#3a2a22'
+  const body = place(blob(0.34, coat), 0, 0.78, 0)
+  body.scale.set(0.85, 0.8, 1.55)
+  const belly = place(blob(0.26, pale, 0), 0, 0.66, 0.02)
+  belly.scale.set(0.8, 0.55, 1.4)
+  const neck = new Mesh(new CylinderGeometry(0.1, 0.14, 0.42, 7), material(coat))
+  neck.rotation.x = -0.55
+  const head = place(blob(0.15, coat), 0, 1.28, 0.62)
+  head.scale.set(0.85, 0.85, 1.25)
+  const muzzle = place(blob(0.08, pale, 0), 0, 1.22, 0.8)
+  const nose = place(blob(0.035, '#2a2020', 0), 0, 1.24, 0.87)
+  const tail = place(blob(0.08, pale, 0), 0, 0.92, -0.52)
+  tail.name = 'tail'
+  tail.userData.sway = true
+  deer.add(body, belly, place(neck, 0, 1.06, 0.44), head, muzzle, nose, tail)
+
+  for (const side of [1, -1]) {
+    const ear = place(new Mesh(new ConeGeometry(0.06, 0.18, 6), material(coat)), 0.11 * side, 1.4, 0.56)
+    ear.rotation.set(0.2, 0, side * 0.9)
+    const pupil = place(eye(0.035), 0.09 * side, 1.33, 0.72)
+    pupil.rotation.y = side * 0.5
+    deer.add(ear, pupil)
+
+    const antler = new Group()
+    antler.position.set(0.06 * side, 1.42, 0.6)
+    const beam = rod(0.32, 0.022, '#e8d8b8')
+    beam.rotation.set(0, side > 0 ? -1.3 : Math.PI + 1.3, 1.1)
+    const tine = place(rod(0.14, 0.016, '#e8d8b8'), 0.04 * side, 0.16, 0)
+    tine.rotation.set(0, side > 0 ? -0.6 : Math.PI + 0.6, 1.2)
+    antler.add(beam, tine)
+    deer.add(antler)
+
+    for (const z of [0.32, -0.32]) {
+      const shin = place(new Mesh(new CylinderGeometry(0.035, 0.05, 0.62, 6), material(coat)), 0.16 * side, 0.33, z)
+      const foot = place(new Mesh(new CylinderGeometry(0.045, 0.045, 0.06, 6), material(hoof)), 0.16 * side, 0.03, z)
+      deer.add(shin, foot)
+    }
+
+    for (let spot = 0; spot < 3; spot++) {
+      const dot = place(blob(0.035, pale, 0), 0.16 * side, 0.9 - spot * 0.04, -0.15 + spot * 0.16)
+      deer.add(dot)
+    }
+  }
+
+  return deer
 }

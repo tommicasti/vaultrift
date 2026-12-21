@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { hapticsEnabled, hapticsSupported, setHapticsEnabled, tap } from '../game/haptics'
 import { playSound, setSoundEnabled, soundEnabled } from '../game/sounds'
 import { useFullscreen } from '../game/useFullscreen'
+import { SettingsPanel } from './SettingsPanel'
 
 export function HeaderToggles() {
   const fullscreen = useFullscreen()
   const [vibration, setVibration] = useState(hapticsEnabled)
   const [sound, setSound] = useState(soundEnabled)
   const [tipOpen, setTipOpen] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const touch = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches
 
   function toggleVibration() {
@@ -41,6 +43,11 @@ export function HeaderToggles() {
           <span className="visually-hidden">Vibration</span>
         </button>
       )}
+      <button className={settingsOpen ? 'icon-toggle on' : 'icon-toggle'} aria-expanded={settingsOpen} title="Settings" onClick={() => setSettingsOpen(open => !open)}>
+        <span aria-hidden="true">⚙</span>
+        <span className="visually-hidden">Settings</span>
+      </button>
+      {settingsOpen && <SettingsPanel onClose={() => setSettingsOpen(false)} />}
       {fullscreen.installHint && (
         <button className="icon-toggle" aria-expanded={tipOpen} title="Full screen" onClick={() => setTipOpen(open => !open)}>
           <span aria-hidden="true">⛶</span>

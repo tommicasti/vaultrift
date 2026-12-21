@@ -10,6 +10,8 @@ public sealed class CreateHeroRequest
 
     [StringLength(Player.MaxNameLength)]
     public string? Name { get; init; }
+
+    public HeroLook? Look { get; init; }
 }
 
 public sealed class CreateWorldRequest
@@ -21,7 +23,11 @@ public sealed class CreateWorldRequest
     public WorldPace Pace { get; init; } = WorldPace.Realtime;
 }
 
-public sealed record VaultResponse(IReadOnlyList<VaultHeroResponse> Heroes, IReadOnlyList<VaultWorldResponse> Worlds);
+public sealed record VaultResponse(IReadOnlyList<VaultHeroResponse> Heroes, IReadOnlyList<VaultWorldResponse> Worlds, IReadOnlyList<VaultOverworldResponse>? Overworlds = null);
+
+public sealed record VaultOverworldResponse(Guid Id, string Seed, long PlaySeconds, int Visited, bool IsOpen, DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt);
+
+public sealed record CreateOverworldRequest(string? Seed);
 
 public sealed record VaultHeroResponse(
     Guid Id,
@@ -32,7 +38,8 @@ public sealed record VaultHeroResponse(
     long PlaySeconds,
     bool InWorld,
     DateTimeOffset UpdatedAt,
-    IReadOnlyList<HeroGearResponse> Gear);
+    IReadOnlyList<HeroGearResponse> Gear,
+    string? Look = null);
 
 public sealed record VaultWorldResponse(
     Guid Id,

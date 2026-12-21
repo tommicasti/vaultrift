@@ -6,7 +6,7 @@ public static class Tiles
         [TileType.CurrentUp, TileType.CurrentDown, TileType.CurrentLeft, TileType.CurrentRight];
 
     public static bool IsWalkable(TileType tile) =>
-        tile is not (TileType.Wall or TileType.Obstacle or TileType.Crystal);
+        tile is not (TileType.Wall or TileType.Obstacle or TileType.Crystal or TileType.Veil or TileType.Structure);
 
     public static Direction? CurrentDirection(TileType tile) => tile switch
     {

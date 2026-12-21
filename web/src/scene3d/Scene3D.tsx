@@ -1,11 +1,12 @@
-import { Html, useGLTF, useProgress } from '@react-three/drei'
+import { useGLTF, useProgress } from '@react-three/drei'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import { Suspense, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type RefObject } from 'react'
-import { DirectionalLight, DoubleSide, PerspectiveCamera, Object3D, MeshBasicMaterial, PCFShadowMap, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
+import { AdditiveBlending, DirectionalLight, DoubleSide, PerspectiveCamera, Object3D, MeshBasicMaterial, PCFShadowMap, Group, Mesh, MeshStandardMaterial, Vector3 } from 'three'
 import type { Direction, EnemyState, GameState, ItemInfo, TilePosition } from '../api/types'
 import type { Effect } from '../game/effects'
 import { Compass } from '../components/Compass'
 import { ElementIcon } from '../components/ElementIcon'
+import { ItemIcon } from '../components/ItemIcon'
 import { Sprite } from '../components/Sprite'
 import { crownSprite, graveSprite, rarityStars, sheets, starSprites } from '../game/sprites'
 import { Actor, type Cue, type Impact } from './Actor'
@@ -16,7 +17,7 @@ import { Weather } from './Weather'
 import { DungeonMap } from './DungeonMap'
 import { Arcs, Bursts, LevelUpAura, levelUpSeconds, Projectiles, type Burst3D } from './Effects3D'
 import { FirstPersonHands } from './FirstPersonHands'
-import { buildBow, buildItem, buildStairs, buildTotem } from './creatures'
+import { buildBow, buildStairs, buildTotem } from './creatures'
 import { useKit, useKitObjects, type KitPiece } from './kit'
 import {
   biomeLook,
@@ -38,7 +39,14 @@ import { cuesForTurn, type Popup, type Turn, type TurnImpact } from './turnCues'
 import { layoutKey, remember, revealedTiles, visibleTiles, type Visibility } from './vision'
 import { detectLowPower, loadZoom, saveZoom } from './viewMode'
 import { sampleShake } from '../game/shake'
+import { SceneLabel } from './SceneLabel'
+import { outlineMaterial, paintedMaterial } from './paintedMaterials'
+import { PaintedLook } from './PaintedLook'
+import { buildResource } from './resourceModels'
 import './scene3d.css'
+import { builtOnce, sharedModel } from './modelCache'
+import { shapes } from './sharedGeometry'
+import { buildItemModel } from './itemModels'
 
 interface Scene3DProps {
   game: GameState
@@ -356,6 +364,7 @@ export default function Scene3D({ game, viewColumns, viewRows, effects, turn, bo
       <Canvas shadows={lowPower ? false : { type: PCFShadowMap }} dpr={lowPower ? [1, 1.5] : [1, 2]} camera={{ fov: 42, near: 0.5, far: 260, position: [0, 30, 30] }}>
         <color attach="background" args={[voidColor]} />
         <fog attach="fog" args={firstPerson ? [voidColor, 20, 56] : [voidColor, 34 * zoom, 90 * zoom]} />
+        <PaintedLook night={false} indoor />
         <Suspense fallback={null}>
           <World game={game} effects={effects} turn={turn} zoom={zoom} firstPerson={firstPerson} lookOffset={look} />
         </Suspense>
@@ -612,7 +621,7 @@ function World({ game, effects, turn, zoom, firstPerson, lookOffset }: WorldProp
 function HeroRing() {
   return (
     <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.08, 0]}>
-      <ringGeometry args={[1.25, 1.45, 32]} />
+      <primitive object={shapes.ring(1.25, 1.45, 32)} attach="geometry" />
       <meshBasicMaterial color="#ffd36a" transparent opacity={0.65} />
     </mesh>
   )
@@ -799,7 +808,7 @@ function Monster({ enemy, game, cue, impact, dying, seen, firstPerson }: Monster
         </mesh>
       )}
       {showLabel && (
-        <Html position={[0, nearCamera ? -0.4 : height + (enemy.isBoss ? 1.5 : 0.5), 0]} center zIndexRange={[20, 0]} className="scene3d-label-anchor">
+        <SceneLabel position={[0, nearCamera ? -0.4 : height + (enemy.isBoss ? 1.5 : 0.5), 0]} center zIndexRange={[20, 0]} className="scene3d-label-anchor">
           <div className={`scene3d-label rarity-${enemy.rarity.toLowerCase()}${enemy.isBoss ? ' boss' : ''}`}>
             <span className="scene3d-name">
               {enemy.isBoss && <Sprite sheet={sheets.items} index={crownSprite} className="scene3d-mark" />}
@@ -816,7 +825,7 @@ function Monster({ enemy, game, cue, impact, dying, seen, firstPerson }: Monster
               <span style={{ width: `${Math.max(0, (enemy.health / enemy.maxHealth) * 100)}%` }} />
             </span>
           </div>
-        </Html>
+        </SceneLabel>
       )}
     </Actor>
   )
@@ -872,7 +881,7 @@ export function BossAura({ scale }: { scale: number }) {
 
   return (
     <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]}>
-      <ringGeometry args={[1.3 * scale, 1.6 * scale, 6]} />
+      <primitive object={shapes.ring(1.3 * scale, 1.6 * scale, 6)} attach="geometry" />
       <meshStandardMaterial color="#ff3a3a" emissive="#ff2020" emissiveIntensity={1.2} transparent opacity={0.5} />
     </mesh>
   )
@@ -887,15 +896,10 @@ interface PropsProps {
 export function Piece({ piece, x, y, rotation = 0, scale = 1, lift = 0 }: { piece: KitPiece | undefined; x: number; y: number; rotation?: number; scale?: number; lift?: number }) {
   if (!piece) return null
   return (
-    <mesh
-      geometry={piece.geometry}
-      material={piece.material}
-      position={[x * cell, lift, y * cell]}
-      rotation={[0, rotation, 0]}
-      scale={scale}
-      castShadow
-      receiveShadow
-    />
+    <group position={[x * cell, lift, y * cell]} rotation={[0, rotation, 0]} scale={scale}>
+      <mesh geometry={piece.geometry} material={paintedMaterial(piece.material)} castShadow receiveShadow />
+      <mesh geometry={piece.geometry} material={outlineMaterial(0.05)} />
+    </group>
   )
 }
 
@@ -920,7 +924,7 @@ function Props({ game, kit, visible }: PropsProps) {
           <group position={[game.grave.x * cell, 0, game.grave.y * cell]}>
             <RarityRing color="#ff2a2a" size={1.35} />
             <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
-              <circleGeometry args={[1.4, 24]} />
+              <primitive object={shapes.circle(1.4, 24)} attach="geometry" />
               <meshBasicMaterial color="#ff2a2a" transparent opacity={0.22} depthWrite={false} />
             </mesh>
             <LootBeam color="#ff3a3a" pulse />
@@ -947,7 +951,7 @@ function Props({ game, kit, visible }: PropsProps) {
 }
 
 export function Built({ build, x, y }: { build: () => Object3D; x: number; y: number }) {
-  const object = useMemo(() => build(), [build])
+  const object = useMemo(() => builtOnce(build).clone(true), [build])
   return <primitive object={object} position={[x * cell, 0, y * cell]} />
 }
 
@@ -963,7 +967,7 @@ export function FloatingCrystal({ x, y, color, height }: { x: number; y: number;
 
   return (
     <mesh ref={ref} position={[x * cell, height, y * cell]} scale={[0.35, 0.6, 0.35]}>
-      <octahedronGeometry args={[1, 0]} />
+      <primitive object={shapes.octa()} attach="geometry" />
       <meshStandardMaterial color={color} emissive={color} emissiveIntensity={1.4} flatShading />
     </mesh>
   )
@@ -978,7 +982,7 @@ export function Glow({ x, y, color, height }: { x: number; y: number; color: str
 
   return (
     <mesh ref={ref} position={[x * cell, height, y * cell]}>
-      <sphereGeometry args={[0.45, 16, 16]} />
+      <primitive object={shapes.sphere(0.45, 16)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.85} />
     </mesh>
   )
@@ -999,7 +1003,7 @@ export function LootBeam({ color, pulse }: { color: string; pulse: boolean }) {
 
   return (
     <mesh ref={ref} position={[0, 3.2, 0]}>
-      <cylinderGeometry args={[0.35, 0.6, 6.4, 12, 1, true]} />
+      <primitive object={shapes.cylinder(0.35, 0.6, 6.4, 12, true)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.3} depthWrite={false} side={DoubleSide} />
     </mesh>
   )
@@ -1014,7 +1018,7 @@ export function RarityRing({ color, size }: { color: string; size: number }) {
 
   return (
     <mesh ref={ref} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.09, 0]}>
-      <ringGeometry args={[1.05 * size, 1.3 * size, 24]} />
+      <primitive object={shapes.ring(1.05 * size, 1.3 * size, 24)} attach="geometry" />
       <meshBasicMaterial color={color} transparent opacity={0.75} />
     </mesh>
   )
@@ -1033,27 +1037,60 @@ export function FloorItem({ x, y, item }: { x: number; y: number; item: ItemInfo
       copy.scale.setScalar(0.85)
       return copy
     }
-    if (item.category === 'Bow') return buildBow()
-    return buildItem(item.category, color)
+    if (item.category === 'Bow') return sharedModel('bow', buildBow)
+    return sharedModel(`item:${item.id}:${item.category}:${item.rarity}`, () => buildResource(item.id) ?? buildItemModel(item, color))
   }, [item, weapons, color])
 
   useFrame(({ clock }) => {
     if (!ref.current) return
     ref.current.rotation.y = clock.elapsedTime * 1.2
-    ref.current.position.y = 0.5 + Math.sin(clock.elapsedTime * 2.4 + x) * 0.12
+    ref.current.position.y = 0.9 + Math.sin(clock.elapsedTime * 2.4 + x) * 0.15
   })
 
   return (
     <group position={[x * cell, 0, y * cell]}>
-      <group ref={ref}>
+      <group ref={ref} scale={1.5}>
         <primitive object={model} />
       </group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.07, 0]}>
-        <circleGeometry args={[0.9, 24]} />
-        <meshBasicMaterial color={color} transparent opacity={item.rarity === 'Common' ? 0.18 : 0.4} />
-      </mesh>
+      <ItemAura color={item.rarity === 'Common' ? '#fff4c8' : color} />
       {beamRarities.has(item.rarity) && <LootBeam color={color} pulse={item.rarity === 'Exotic' || item.rarity === 'Platinum'} />}
+      <SceneLabel position={[0, 1.9, 0]} center zIndexRange={[18, 0]}>
+        <span className="scene3d-floor-icon">
+          <ItemIcon item={item} />
+        </span>
+      </SceneLabel>
     </group>
+  )
+}
+
+function ItemAura({ color }: { color: string }) {
+  const ring = useRef<Mesh>(null)
+  const pillar = useRef<Mesh>(null)
+
+  useFrame(({ clock }) => {
+    const pulse = 0.5 + Math.sin(clock.elapsedTime * 3) * 0.5
+    if (ring.current) {
+      ring.current.scale.setScalar(1 + pulse * 0.25)
+      ;(ring.current.material as MeshBasicMaterial).opacity = 0.55 + pulse * 0.35
+    }
+    if (pillar.current) (pillar.current.material as MeshBasicMaterial).opacity = 0.18 + pulse * 0.14
+  })
+
+  return (
+    <>
+      <mesh ref={ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.12, 0]} renderOrder={4}>
+        <primitive object={shapes.ring(0.75, 1.05, 32)} attach="geometry" />
+        <meshBasicMaterial color={color} transparent depthTest={false} depthWrite={false} blending={AdditiveBlending} />
+      </mesh>
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.1, 0]} renderOrder={3}>
+        <primitive object={shapes.circle(0.75, 24)} attach="geometry" />
+        <meshBasicMaterial color={color} transparent opacity={0.3} depthTest={false} depthWrite={false} blending={AdditiveBlending} />
+      </mesh>
+      <mesh ref={pillar} position={[0, 1.4, 0]} renderOrder={3}>
+        <cylinderGeometry args={[0.35, 0.6, 2.8, 16, 1, true]} />
+        <meshBasicMaterial color={color} transparent depthWrite={false} blending={AdditiveBlending} side={DoubleSide} />
+      </mesh>
+    </>
   )
 }
 
@@ -1061,11 +1098,11 @@ function Popups({ popups }: { popups: Popup[] }) {
   return (
     <>
       {popups.map(popup => (
-        <Html key={popup.key} position={[popup.x * cell, 3.4, popup.y * cell]} center zIndexRange={[30, 0]}>
+        <SceneLabel key={popup.key} position={[popup.x * cell, 3.4, popup.y * cell]} center zIndexRange={[30, 0]}>
           <span className={`scene3d-popup tone-${popup.tone}`} style={{ animationDelay: `${popup.delayMs}ms` }}>
             {popup.text}
           </span>
-        </Html>
+        </SceneLabel>
       ))}
     </>
   )

@@ -11,6 +11,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Vaultrift.Api.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Vaultrift.Engine\Vaultrift.Engine.csproj" />
     <ProjectReference Include="..\Vaultrift.Infrastructure\Vaultrift.Infrastructure.csproj" />
   </ItemGroup>

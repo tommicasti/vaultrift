@@ -13,7 +13,7 @@ using Vaultrift.Infrastructure.Vault;
 
 namespace Vaultrift.Api.Realtime;
 
-public sealed class Room
+public sealed class Room : ILiveRoom
 {
     public const double HeroStateSeconds = 0.2;
     public const double KeyframeSeconds = 5;
@@ -380,7 +380,7 @@ public sealed class Room
         }
     }
 
-    private static StatsPreviewResponse ToResponse(StatsPreview preview) =>
+    internal static StatsPreviewResponse ToResponse(StatsPreview preview) =>
         new(
             preview.Result,
             preview.MaxHealth,

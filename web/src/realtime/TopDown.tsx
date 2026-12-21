@@ -19,7 +19,9 @@ import { rarityColors } from '../scene3d/models'
 import type { Placed } from './interpolation'
 import type { LiveCue, Lunge, MovingProjectile, Popup, Spark } from './LiveScene'
 import type { LiveChest, LiveGrave, LiveHero, LiveItem, LiveMonster, LiveStairs } from './types'
+import { isNearby } from './nearby'
 import { exploredKey, sightFrom, tileSize } from './topDownLayout'
+import { progressOf, volleyAngles, volleyReach, type Telegraph } from './telegraphs'
 
 export type TopDownMode = 'play' | 'map'
 
@@ -40,6 +42,7 @@ export interface TopDownProps {
   totem: TotemState | null
   graves: LiveGrave[]
   projectiles: MovingProjectile[]
+  telegraphs?: Telegraph[]
   popups: Popup[]
   sparks?: Spark[]
   monsterCues?: ReadonlyMap<number, LiveCue>
@@ -216,6 +219,50 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
   }
 
   if (mode === 'play') {
+    const now = performance.now()
+    const centre = (value: number) => value * size + size / 2
+    for (const telegraph of props.telegraphs ?? []) {
+      const progress = progressOf(telegraph, now)
+      context.save()
+      if (telegraph.move === 'Slam') {
+        const x = originX + centre(telegraph.toX)
+        const y = originY + centre(telegraph.toY)
+        context.fillStyle = 'rgba(255, 59, 42, 0.16)'
+        context.strokeStyle = 'rgba(255, 59, 42, 0.9)'
+        context.lineWidth = 2
+        context.beginPath()
+        context.arc(x, y, telegraph.radius * size, 0, Math.PI * 2)
+        context.fill()
+        context.stroke()
+        context.fillStyle = 'rgba(255, 59, 42, 0.32)'
+        context.beginPath()
+        context.arc(x, y, telegraph.radius * size * progress, 0, Math.PI * 2)
+        context.fill()
+      } else if (telegraph.move === 'Charge') {
+        context.strokeStyle = 'rgba(255, 59, 42, 0.3)'
+        context.lineWidth = Math.max(4, telegraph.radius * 2 * size)
+        context.lineCap = 'round'
+        context.beginPath()
+        context.moveTo(originX + centre(telegraph.fromX), originY + centre(telegraph.fromY))
+        context.lineTo(originX + centre(telegraph.toX), originY + centre(telegraph.toY))
+        context.stroke()
+        context.strokeStyle = 'rgba(255, 59, 42, 0.55)'
+        context.beginPath()
+        context.moveTo(originX + centre(telegraph.fromX), originY + centre(telegraph.fromY))
+        context.lineTo(originX + centre(telegraph.fromX + (telegraph.toX - telegraph.fromX) * progress), originY + centre(telegraph.fromY + (telegraph.toY - telegraph.fromY) * progress))
+        context.stroke()
+      } else {
+        context.strokeStyle = `rgba(255, 138, 58, ${0.2 + 0.5 * progress})`
+        context.lineWidth = Math.max(2, size * 0.12)
+        for (const angle of volleyAngles(telegraph)) {
+          context.beginPath()
+          context.moveTo(originX + centre(telegraph.fromX), originY + centre(telegraph.fromY))
+          context.lineTo(originX + centre(telegraph.fromX + Math.sin(angle) * volleyReach), originY + centre(telegraph.fromY + Math.cos(angle) * volleyReach))
+          context.stroke()
+        }
+      }
+      context.restore()
+    }
     for (const monster of props.monsters) {
       const tracked = props.trackMonster(monster)
       if (!visible(Math.round(tracked.x), Math.round(tracked.y))) continue
@@ -237,7 +284,7 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
     for (const projectile of props.projectiles) {
       const spot = props.trackProjectile(projectile)
       if (!visible(Math.round(spot.x), Math.round(spot.y))) continue
-      context.fillStyle = projectile.kind === 'Arrow' ? '#f3ead8' : '#9ad8ff'
+      context.fillStyle = projectile.kind === 'Arrow' ? '#f3ead8' : projectile.kind === 'Bolt' ? '#ff5a3a' : '#9ad8ff'
       context.beginPath()
       context.arc(screenX(spot.x) + size / 2, screenY(spot.y) + size / 2, Math.max(2, size * 0.1), 0, Math.PI * 2)
       context.fill()
@@ -245,7 +292,7 @@ function render(context: CanvasRenderingContext2D, props: TopDownProps, width: n
   }
 
   if (mode === 'map') {
-    for (const monster of props.monsters) {
+    for (const monster of props.monsters.filter(monster => !isNearby(monster.id))) {
       const spot = props.trackMonster(monster)
       const left = screenX(spot.x) + size / 2
       const top = screenY(spot.y) + size / 2

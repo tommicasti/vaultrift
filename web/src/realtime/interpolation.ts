@@ -44,6 +44,17 @@ export class FrameBuffer<T extends Placed> {
     if (this.frames.length > keptFrames) this.frames.shift()
   }
 
+  shift(dx: number, dy: number, rekey?: (id: number) => number | null) {
+    this.frames = this.frames.map(frame => {
+      const items = new Map<number, T>()
+      for (const [id, item] of frame.items) {
+        const next = rekey ? rekey(id) : id
+        if (next !== null) items.set(next, rekey ? { ...item, id: next, x: item.x + dx, y: item.y + dy } : { ...item, x: item.x + dx, y: item.y + dy })
+      }
+      return { time: frame.time, items }
+    })
+  }
+
   latest(): Frame<T> | undefined {
     return this.frames[this.frames.length - 1]
   }

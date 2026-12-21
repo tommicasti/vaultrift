@@ -10,20 +10,26 @@ export interface KitPiece {
 
 export type Kit = Record<string, KitPiece>
 
+const kits = new WeakMap<Object3D, Kit>()
+
+export function kitOf(scene: Object3D): Kit {
+  const known = kits.get(scene)
+  if (known) return known
+  const kit: Kit = {}
+  scene.updateMatrixWorld(true)
+
+  for (const holder of scene.children) {
+    const piece = flatten(holder)
+    if (piece) kit[holder.name] = piece
+  }
+
+  kits.set(scene, kit)
+  return kit
+}
+
 export function useKit(url: string): Kit {
   const { scene } = useGLTF(url)
-
-  return useMemo(() => {
-    const kit: Kit = {}
-    scene.updateMatrixWorld(true)
-
-    for (const holder of scene.children) {
-      const piece = flatten(holder)
-      if (piece) kit[holder.name] = piece
-    }
-
-    return kit
-  }, [scene])
+  return useMemo(() => kitOf(scene), [scene])
 }
 
 export function useKitObjects(url: string): Record<string, Object3D> {
