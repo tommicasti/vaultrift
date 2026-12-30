@@ -1,0 +1,28 @@
+{
+  "id": "altar",
+  "speaker": "DLG_ALTAR_NAME",
+  "start": "hello",
+  "nodes": {
+    "hello": {
+      "line": "DLG_ALTAR_HELLO",
+      "choices": [
+        { "text": "DLG_OPT_SUMMON", "do": "summon", "to": "end" },
+        { "text": "DLG_OPT_LISTEN", "if": { "quest": "Available" }, "to": "offer" },
+        { "text": "DLG_OPT_OFFER_DEED", "if": { "quest": "Ready" }, "do": "turnIn", "to": "blessed" },
+        { "text": "DLG_OPT_PROGRESS", "if": { "quest": "Active" }, "to": "progress" },
+        { "text": "DLG_OPT_LEAVE", "to": "end" }
+      ]
+    },
+    "offer": {
+      "line": "DLG_ALTAR_OFFER",
+      "choices": [
+        { "text": "DLG_OPT_VOW", "do": "accept", "to": "vowed" },
+        { "text": "DLG_OPT_LATER", "to": "hello" }
+      ]
+    },
+    "vowed": { "line": "DLG_ALTAR_VOWED", "next": "end" },
+    "progress": { "line": "DLG_ALTAR_PROGRESS", "next": "hello" },
+    "blessed": { "line": "DLG_ALTAR_BLESSED", "next": "end" },
+    "end": { "end": true }
+  }
+}
